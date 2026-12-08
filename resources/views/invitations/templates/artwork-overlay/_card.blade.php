@@ -228,12 +228,55 @@
                             $color = $field['color'] ?? '#ffffff';
                             $align = $field['alignment'] ?? 'center';
                         @endphp
-                        <div class="absolute flex flex-col items-center justify-center overflow-hidden px-2 leading-snug" style="left: {{ $left }}%; top: {{ $top }}%; width: {{ $w }}%; height: {{ $h }}%; font-family: '{{ $font }}', serif; color: {{ $color }}; text-align: {{ $align }}; font-size: clamp(11px, 2.2vw, {{ $size }}px); z-index: 20;">
-                            <span class="w-full font-bold break-words leading-tight" style="text-align: {{ $align }};">{{ $text }}</span>
+                        <div class="absolute flex items-center justify-center overflow-hidden px-1.5 leading-tight"
+                             data-autofit-box="true"
+                             data-max-size="{{ (int) $size }}"
+                             style="left: {{ $left }}%; top: {{ $top }}%; width: {{ $w }}%; height: {{ $h }}%; font-family: '{{ $font }}', serif; color: {{ $color }} !important; text-align: {{ $align }}; z-index: 20;">
+                            <span data-autofit-text="true"
+                                  class="w-full font-bold leading-tight break-words"
+                                  style="color: {{ $color }} !important; text-align: {{ $align }}; font-size: {{ (int) $size }}px; line-height: 1.15;">{{ $text }}</span>
                         </div>
                     @endif
                 @endforeach
             </div>
+            <script>
+                (function() {
+                    function fitCardTextBoxes() {
+                        document.querySelectorAll('[data-autofit-box="true"]').forEach(function(box) {
+                            var textEl = box.querySelector('[data-autofit-text="true"]');
+                            if (!textEl) return;
+                            var maxSize = parseFloat(box.getAttribute('data-max-size')) || 22;
+                            var boxW = box.clientWidth;
+                            var boxH = box.clientHeight;
+                            if (boxW <= 0 || boxH <= 0) return;
+
+                            // Scale proportionally to card width (baseline 576px) while respecting maxSize
+                            var cardEl = box.closest('[style*="aspect-ratio"]');
+                            var cardScale = cardEl ? Math.min(1.15, Math.max(0.55, cardEl.clientWidth / 576)) : 1;
+                            var size = Math.max(9, Math.round(maxSize * cardScale));
+                            textEl.style.fontSize = size + 'px';
+
+                            // Shrink smoothly until text fits comfortably inside box height & width
+                            var guard = 0;
+                            while ((textEl.scrollHeight > boxH - 2 || textEl.scrollWidth > boxW - 4) && size > 8 && guard < 40) {
+                                size -= 0.75;
+                                textEl.style.fontSize = size + 'px';
+                                guard++;
+                            }
+                        });
+                    }
+                    if (document.readyState === 'loading') {
+                        document.addEventListener('DOMContentLoaded', fitCardTextBoxes);
+                    } else {
+                        fitCardTextBoxes();
+                    }
+                    window.addEventListener('load', fitCardTextBoxes);
+                    window.addEventListener('resize', fitCardTextBoxes);
+                    if (document.fonts && document.fonts.ready) {
+                        document.fonts.ready.then(fitCardTextBoxes);
+                    }
+                })();
+            </script>
         @endif
     @elseif(!$hasExplicitFieldsConfig && empty($template?->artwork_path))
         <!-- Safe Center Text Zone (Fallback for static legacy floral cards) -->

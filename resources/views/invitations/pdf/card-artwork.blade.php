@@ -329,7 +329,16 @@
                         'rsvp_phone' => $d['rsvp_phone'] ?? '',
                         default => $d[$key] ?? ($field['label'] ?? '')
                     };
-                    $size = max(11, (int) ($field['font_size'] ?? 18));
+                    $baseSize = max(10, (int) ($field['font_size'] ?? 18));
+                    // Auto-scale PDF font size for long names inside narrow bounding boxes
+                    $textLen = mb_strlen(trim((string) $text));
+                    $boxFactor = max(0.2, (float) ($field['width'] ?? 0.5));
+                    $estimatedCharsPerLine = max(8, (int) floor(($boxFactor * 420) / max(6, $baseSize * 0.55)));
+                    $size = $baseSize;
+                    if ($textLen > $estimatedCharsPerLine) {
+                        $ratio = $estimatedCharsPerLine / $textLen;
+                        $size = max(9, (int) floor($baseSize * max(0.55, $ratio)));
+                    }
                     $color = $field['color'] ?? '#ffffff';
                     $align = $field['alignment'] ?? 'center';
                     $isHeading = ($key === 'guest_name');
@@ -337,7 +346,7 @@
                 @endphp
                 <div class="zone" style="left: {{ $left }}%; top: {{ $top }}%; width: {{ $w }}%; height: {{ $h }}%; text-align: {{ $align }}; color: {{ $color }};">
                     <div class="zone-text">
-                        <div class="zone-text-cell" style="font-size: {{ $size }}px; text-align: {{ $align }}; font-weight: {{ ($isHeading || $isTitle) ? '900' : '600' }}; letter-spacing: {{ $isTitle ? '4px' : ($isHeading ? '1px' : '0px') }};">
+                        <div class="zone-text-cell" style="color: {{ $color }}; font-size: {{ $size }}px; text-align: {{ $align }}; font-weight: {{ ($isHeading || $isTitle) ? '900' : '600' }}; letter-spacing: {{ $isTitle ? '3px' : ($isHeading ? '0.5px' : '0px') }}; line-height: 1.15;">
                             {{ $isHeading || $isTitle ? strtoupper($text) : $text }}
                         </div>
                     </div>

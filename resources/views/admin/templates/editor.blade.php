@@ -199,6 +199,14 @@
                                 <input type="color" id="prop-color-picker" class="h-8 w-8 rounded-lg cursor-pointer border border-slate-200 p-0.5">
                                 <input type="text" id="prop-color" class="form-input-modern text-xs uppercase font-mono">
                             </div>
+                            <div class="flex items-center gap-1.5 pt-2">
+                                <span class="text-[10px] text-slate-400 font-bold uppercase">Quick:</span>
+                                <button type="button" class="btn-color-swatch h-5 w-5 rounded-full border border-slate-400 shadow-sm transition-transform hover:scale-110" style="background-color: #FFFFFF;" data-color="#FFFFFF" title="White (#FFFFFF)"></button>
+                                <button type="button" class="btn-color-swatch h-5 w-5 rounded-full border border-slate-300 shadow-sm transition-transform hover:scale-110" style="background-color: #D4AF37;" data-color="#D4AF37" title="Gold (#D4AF37)"></button>
+                                <button type="button" class="btn-color-swatch h-5 w-5 rounded-full border border-slate-300 shadow-sm transition-transform hover:scale-110" style="background-color: #F5E6C8;" data-color="#F5E6C8" title="Cream (#F5E6C8)"></button>
+                                <button type="button" class="btn-color-swatch h-5 w-5 rounded-full border border-slate-300 shadow-sm transition-transform hover:scale-110" style="background-color: #0F172A;" data-color="#0F172A" title="Navy (#0F172A)"></button>
+                                <button type="button" class="btn-color-swatch h-5 w-5 rounded-full border border-slate-300 shadow-sm transition-transform hover:scale-110" style="background-color: #000000;" data-color="#000000" title="Black (#000000)"></button>
+                            </div>
                         </div>
                         <div>
                             <label class="block text-xs font-bold text-slate-700 mb-1">Alignment</label>
@@ -627,17 +635,29 @@ document.addEventListener('DOMContentLoaded', function() {
         fields[selectedKey].font_size = parseInt(this.value) || 20;
         renderBoxes();
     });
-    propColor.addEventListener('input', function() {
+    function applyFieldColor(rawVal) {
         if (!selectedKey || !fields[selectedKey]) return;
-        fields[selectedKey].color = this.value;
-        propColorPicker.value = this.value.substring(0, 7);
+        let val = (rawVal || '').trim();
+        if (/^[0-9a-fA-F]{6}$/.test(val) || /^[0-9a-fA-F]{3}$/.test(val)) {
+            val = '#' + val;
+        }
+        val = val.toUpperCase();
+        fields[selectedKey].color = val;
+        propColor.value = val;
+        if (/^#[0-9A-F]{6}$/.test(val)) {
+            propColorPicker.value = val;
+        }
         renderBoxes();
-    });
-    propColorPicker.addEventListener('input', function() {
-        if (!selectedKey || !fields[selectedKey]) return;
-        fields[selectedKey].color = this.value;
-        propColor.value = this.value;
-        renderBoxes();
+    }
+
+    propColor.addEventListener('input', function() { applyFieldColor(this.value); });
+    propColor.addEventListener('change', function() { applyFieldColor(this.value); });
+    propColorPicker.addEventListener('input', function() { applyFieldColor(this.value); });
+    propColorPicker.addEventListener('change', function() { applyFieldColor(this.value); });
+    document.querySelectorAll('.btn-color-swatch').forEach(btn => {
+        btn.addEventListener('click', function() {
+            applyFieldColor(this.dataset.color);
+        });
     });
     propEditable.addEventListener('change', function() {
         if (!selectedKey || !fields[selectedKey]) return;

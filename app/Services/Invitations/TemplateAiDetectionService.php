@@ -330,6 +330,26 @@ EOT;
             $width = isset($field['width']) ? max(0.05, min(1.0 - $x, (float)$field['width'])) : 0.80;
             $height = isset($field['height']) ? max(0.02, min(1.0 - $y, (float)$field['height'])) : 0.08;
 
+            // Normalize color (accepts #fff, #ffffff, ffffff, or common names like "white")
+            $rawColor = trim((string) ($field['color'] ?? ''));
+            $namedColors = [
+                'white' => '#FFFFFF',
+                'black' => '#000000',
+                'gold' => '#D4AF37',
+                'cream' => '#F5E6C8',
+                'navy' => '#0F172A',
+                'red' => '#DC2626',
+            ];
+            if (isset($namedColors[strtolower($rawColor)])) {
+                $normalizedColor = $namedColors[strtolower($rawColor)];
+            } elseif (preg_match('/^[0-9a-fA-F]{3,8}$/', $rawColor)) {
+                $normalizedColor = '#' . $rawColor;
+            } elseif (preg_match('/^#[0-9a-fA-F]{3,8}$/', $rawColor)) {
+                $normalizedColor = $rawColor;
+            } else {
+                $normalizedColor = '#333333';
+            }
+
             $sanitized[$key] = [
                 'field_key' => $key,
                 'label' => $field['label'] ?? ucwords(str_replace('_', ' ', $key)),
@@ -340,7 +360,7 @@ EOT;
                 'height' => round($height, 4),
                 'font_family' => $field['font_family'] ?? 'Playfair Display',
                 'font_size' => (int) ($field['font_size'] ?? 22),
-                'color' => preg_match('/^#[0-9a-fA-F]{3,8}$/', $field['color'] ?? '') ? $field['color'] : '#333333',
+                'color' => $normalizedColor,
                 'alignment' => in_array($field['alignment'] ?? '', ['left', 'center', 'right']) ? $field['alignment'] : 'center',
                 'max_length' => (int) ($field['max_length'] ?? 100),
                 'is_editable' => (bool) ($field['is_editable'] ?? true),

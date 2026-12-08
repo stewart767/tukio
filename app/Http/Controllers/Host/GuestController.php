@@ -245,6 +245,12 @@ class GuestController extends Controller
             return redirect()->back()->with('error', "You have reached your guest limit of {$allowedGuests} guests. Please upgrade your plan to add more guests.");
         }
         
+        $uploadedFile = $request->file('excel_file');
+        $extension = strtolower($uploadedFile->getClientOriginalExtension());
+        if ($extension === 'xlsx' && !class_exists(\ZipArchive::class)) {
+            return redirect()->back()->with('error', 'Server PHP ZIP extension (ZipArchive) is not enabled for .xlsx files. Please save/upload the file as .CSV, or enable extension=zip in php.ini and restart Apache.');
+        }
+
         try {
             // Read Excel data to check how many guests we can import
             $excelData = Excel::toArray(new class implements \Maatwebsite\Excel\Concerns\ToArray {
@@ -252,7 +258,7 @@ class GuestController extends Controller
                 {
                     return $array;
                 }
-            }, $request->file('excel_file'));
+            }, $uploadedFile);
             
             // Count data rows (excluding header)
             $totalDataRows = count($excelData[0]) - 1;
@@ -417,25 +423,40 @@ class GuestController extends Controller
             } else {
                 return redirect()->route('host.guests.index')->with('success', "Successfully imported {$guestsToImport} guests! You have {$remainingGuests} guest slots remaining.");
             }
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             return redirect()->back()->with('error', 'Error importing file: ' . $e->getMessage());
         }
     }
 
     /**
-     * Download Excel template
+     * Download Excel template (falls back to CSV if PHP ZipArchive is unavailable)
      */
     public function template()
     {
-        $headers = [
-            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            'Content-Disposition' => 'attachment; filename="guest_template.xlsx"',
-        ];
-
         $data = [
             ['full_name', 'guest_type', 'phone'],
             ['Mgeni wa Kwanza', 'single', '255700000001'],
             ['Mgeni wa Pili', 'double', '255700000002'],
+        ];
+
+        if (!class_exists(\ZipArchive::class)) {
+            $csvHeaders = [
+                'Content-Type' => 'text/csv; charset=UTF-8',
+                'Content-Disposition' => 'attachment; filename="guest_template.csv"',
+            ];
+            $callback = function () use ($data) {
+                $handle = fopen('php://output', 'w');
+                foreach ($data as $row) {
+                    fputcsv($handle, $row);
+                }
+                fclose($handle);
+            };
+            return response()->stream($callback, 200, $csvHeaders);
+        }
+
+        $headers = [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Content-Disposition' => 'attachment; filename="guest_template.xlsx"',
         ];
 
         return Excel::download(new class($data) implements \Maatwebsite\Excel\Concerns\FromArray {
