@@ -73,6 +73,9 @@
             $artworkBase64 = 'data:' . $mime . ';base64,' . base64_encode(file_get_contents($artworkPath));
         }
         $fields = $template->getNormalizedFields();
+        $useMasterDoubleLayout = ($template->aspect_ratio ?? 0.7) > 1.1
+            && !empty($fields)
+            && (isset($fields['couple_photo']) || isset($fields['invitation_text']) || isset($fields['event_title']) || isset($fields['venue']));
     @endphp
 
     <div class="card-wrapper">
@@ -80,7 +83,7 @@
             <img src="{{ $artworkBase64 }}" class="artwork-bg" alt="Artwork">
         @endif
 
-        @if(($template->aspect_ratio ?? 0.7) > 1.1)
+        @if($useMasterDoubleLayout)
             <!-- ================= MASTER LAYOUT FOR SPLIT DOUBLE CARDS (DOMPDF COMPATIBLE) ================= -->
             @php
                 $photoField = $fields['couple_photo'] ?? null;
@@ -309,11 +312,22 @@
                     $customText = !empty($field['custom_text']) ? $field['custom_text'] : null;
                     $text = $customText ?: match ($key) {
                         'guest_name' => $d['guest_name'] ?? 'Mgeni Rasmi',
-                        'invitation_text' => $d['invitation_message'] ?? ($field['label'] ?? ''),
+                        'invitation_text' => $d['invitation_message'] ?? ($d['event_description'] ?? ($field['label'] ?? '')),
                         'event_title' => $d['event_title'] ?? ($d['couple_names'] ?? 'Wedding Celebration'),
+                        'couple_names' => $d['couple_names'] ?? ($d['event_title'] ?? ''),
                         'event_date' => $d['event_date_formatted'] ?? ($d['event_date_swahili'] ?? ''),
-                        'venue' => $d['venue_name'] ?? '',
-                        default => $field['label'] ?? ''
+                        'event_time' => $d['event_time'] ?? '',
+                        'venue', 'venue_name' => $d['venue_name'] ?? '',
+                        'venue_address' => $d['venue_address'] ?? '',
+                        'table_number', 'guest_table' => $d['table_number'] ?? ($d['guest_table'] ?? ''),
+                        'pin_code' => $d['pin_code'] ?? '',
+                        'pax', 'pax_label' => $d['pax_label'] ?? (string) ($d['pax'] ?? ''),
+                        'groom_parents' => $d['groom_parents'] ?? '',
+                        'bride_parents' => $d['bride_parents'] ?? '',
+                        'host_name' => $d['host_name'] ?? '',
+                        'dress_code' => $d['dress_code'] ?? '',
+                        'rsvp_phone' => $d['rsvp_phone'] ?? '',
+                        default => $d[$key] ?? ($field['label'] ?? '')
                     };
                     $size = max(11, (int) ($field['font_size'] ?? 18));
                     $color = $field['color'] ?? '#ffffff';

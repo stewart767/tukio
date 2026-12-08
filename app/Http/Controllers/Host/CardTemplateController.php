@@ -449,6 +449,17 @@ class CardTemplateController extends Controller
      */
     protected function syncDetectedFieldsToDatabase(Template $template, array $fields): void
     {
+        $activeKeys = array_keys($fields);
+
+        if (empty($activeKeys)) {
+            TemplateField::where('template_id', $template->id)->delete();
+            return;
+        }
+
+        TemplateField::where('template_id', $template->id)
+            ->whereNotIn('field_key', $activeKeys)
+            ->delete();
+
         $sort = 1;
         foreach ($fields as $key => $field) {
             TemplateField::updateOrCreate(

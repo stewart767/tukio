@@ -119,9 +119,20 @@ class TemplateEngine
     public function syncTemplateFields(Template $template, array $fieldKeys): void
     {
         $standardMap = $this->getStandardFieldsDefinition();
+        $cleanKeys = array_values(array_filter($fieldKeys, 'is_string'));
+
+        if (empty($cleanKeys)) {
+            TemplateField::where('template_id', $template->id)->delete();
+            return;
+        }
+
+        TemplateField::where('template_id', $template->id)
+            ->whereNotIn('field_key', $cleanKeys)
+            ->delete();
+
         $sort = 0;
 
-        foreach ($fieldKeys as $key) {
+        foreach ($cleanKeys as $key) {
             $meta = $standardMap[$key] ?? [
                 'label' => Str::headline($key),
                 'type' => 'text',

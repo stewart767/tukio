@@ -231,18 +231,41 @@ class Template extends Model
             $config = json_decode($config, true) ?: [];
         }
 
-        // Return fields mapping if structured with normalized coordinates
+        // 1. Return fields mapping if structured with normalized coordinates
         if (isset($config['fields']) && is_array($config['fields'])) {
             return $config['fields'];
         }
 
-        // Direct associative array of field_key => field_spec
+        // 2. Direct associative array of field_key => field_spec
         $fields = [];
+        $flatSelectedKeys = [];
         foreach ($config as $key => $val) {
             if (is_array($val) && isset($val['x'], $val['y'])) {
                 $fields[$key] = $val;
+            } elseif (is_string($val) && $val !== '') {
+                $flatSelectedKeys[] = $val;
             }
         }
+
+        if (!empty($fields)) {
+            return $fields;
+        }
+
+        // 3. Self-healing fallback: recover coordinate configs stored in template_fields.configuration
+        // (protects templates whose placeholder_config was previously overwritten by a flat field key list)
+        $dbFields = $this->relationLoaded('fields') ? $this->fields : $this->fields()->get();
+        foreach ($dbFields as $tf) {
+            $cfg = $tf->configuration;
+            if (is_string($cfg)) {
+                $cfg = json_decode($cfg, true);
+            }
+            if (is_array($cfg) && isset($cfg['x'], $cfg['y'])) {
+                if (empty($flatSelectedKeys) || in_array($tf->field_key, $flatSelectedKeys, true)) {
+                    $fields[$tf->field_key] = $cfg;
+                }
+            }
+        }
+
         return $fields;
     }
 }

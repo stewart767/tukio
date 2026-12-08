@@ -2,6 +2,12 @@
     $artworkUrl = $template?->artwork_url ?? ($d['cover_image'] ?? null);
     $aspectRatio = $template?->aspect_ratio ?? 0.672;
     $dynamicFields = $template ? $template->getNormalizedFields() : [];
+    $hasExplicitFieldsConfig = is_array($template?->placeholder_config) && array_key_exists('fields', $template->placeholder_config);
+    // Only apply the 10-section split Master Layout for double-panel cards that actually include
+    // rich content/photo slots (not pre-designed artwork where admin chose only guest_name + qr_code).
+    $useMasterDoubleLayout = $aspectRatio > 1.1
+        && !empty($dynamicFields)
+        && (isset($dynamicFields['couple_photo']) || isset($dynamicFields['invitation_text']) || isset($dynamicFields['event_title']) || isset($dynamicFields['venue']));
 @endphp
 
 <!-- Font styles for Master Layout -->
@@ -15,7 +21,7 @@
     @endif
 
     @if(!empty($dynamicFields))
-        @if($aspectRatio > 1.1)
+        @if($useMasterDoubleLayout)
             <!-- ================= MASTER LAYOUT FOR 2-PANEL / SPLIT DOUBLE CARDS ================= -->
             @php
                 $fields = $dynamicFields;
@@ -165,7 +171,7 @@
 
             </div>
         @else
-            <!-- Standard dynamic overlay for single portrait cards -->
+            <!-- Exact dynamic overlay: renders ONLY the zones configured in Visual Editor -->
             <div class="absolute inset-0 w-full h-full">
                 @foreach($dynamicFields as $key => $field)
                     @php
@@ -178,12 +184,8 @@
 
                     @if($type === 'qr' || $key === 'qr_code')
                         <div class="absolute flex flex-col items-center justify-center pointer-events-auto" style="left: {{ $left }}%; top: {{ $top }}%; width: {{ $w }}%; height: {{ $h }}%; z-index: 25;">
-                            <div class="text-[9px] sm:text-[10px] font-black uppercase tracking-[0.2em] text-[#E5C158] mb-1 flex items-center justify-center gap-1 drop-shadow-sm select-none">
-                                <svg class="w-3 h-3 text-[#E5C158]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"/></svg>
-                                <span>QR PASS</span>
-                            </div>
-                            <div class="w-full flex-1 max-w-[140px] max-h-[140px] p-2 bg-white rounded-2xl shadow-2xl border-2 border-[#D4AF37] flex items-center justify-center cursor-pointer hover:scale-105 transition-transform" onclick="document.getElementById('qr-modal') && document.getElementById('qr-modal').classList.remove('hidden')">
-                                {!! \SimpleSoftwareIO\QrCode\Facades\QrCode::size(140)->margin(0)->generate($d['qr_code_value'] ?? ($d['verification_url'] ?? 'TUKIO360-ENTRY-PASS')) !!}
+                            <div class="w-full h-full p-1.5 bg-white rounded-xl shadow-xl border-2 border-[#D4AF37] flex items-center justify-center cursor-pointer hover:scale-105 transition-transform [&>svg]:w-full [&>svg]:h-full" onclick="document.getElementById('qr-modal') && document.getElementById('qr-modal').classList.remove('hidden')">
+                                {!! \SimpleSoftwareIO\QrCode\Facades\QrCode::size(200)->margin(0)->generate($d['qr_code_value'] ?? ($d['verification_url'] ?? 'TUKIO360-ENTRY-PASS')) !!}
                             </div>
                         </div>
                     @elseif($type === 'image' || str_contains($key, 'photo'))
@@ -204,11 +206,22 @@
                             $customText = !empty($field['custom_text']) ? $field['custom_text'] : null;
                             $text = $customText ?: match ($key) {
                                 'guest_name' => $d['guest_name'] ?? 'Mgeni Rasmi',
-                                'invitation_text' => $d['invitation_message'] ?? ($field['label'] ?? ''),
+                                'invitation_text' => $d['invitation_message'] ?? ($d['event_description'] ?? ($field['label'] ?? '')),
                                 'event_title' => $d['event_title'] ?? ($d['couple_names'] ?? 'Wedding Celebration'),
+                                'couple_names' => $d['couple_names'] ?? ($d['event_title'] ?? ''),
                                 'event_date' => $d['event_date_formatted'] ?? ($d['event_date_swahili'] ?? ''),
-                                'venue' => $d['venue_name'] ?? '',
-                                default => $field['label'] ?? ''
+                                'event_time' => $d['event_time'] ?? '',
+                                'venue', 'venue_name' => $d['venue_name'] ?? '',
+                                'venue_address' => $d['venue_address'] ?? '',
+                                'table_number', 'guest_table' => $d['table_number'] ?? ($d['guest_table'] ?? ''),
+                                'pin_code' => $d['pin_code'] ?? '',
+                                'pax', 'pax_label' => $d['pax_label'] ?? (string) ($d['pax'] ?? ''),
+                                'groom_parents' => $d['groom_parents'] ?? '',
+                                'bride_parents' => $d['bride_parents'] ?? '',
+                                'host_name' => $d['host_name'] ?? '',
+                                'dress_code' => $d['dress_code'] ?? '',
+                                'rsvp_phone' => $d['rsvp_phone'] ?? '',
+                                default => $d[$key] ?? ($field['label'] ?? '')
                             };
                             $font = $field['font_family'] ?? 'Playfair Display';
                             $size = $field['font_size'] ?? 22;
@@ -222,7 +235,7 @@
                 @endforeach
             </div>
         @endif
-    @else
+    @elseif(!$hasExplicitFieldsConfig && empty($template?->artwork_path))
         <!-- Safe Center Text Zone (Fallback for static legacy floral cards) -->
         <div class="absolute inset-y-[11.5%] inset-x-[15%] flex flex-col items-center justify-center text-center space-y-1.5 sm:space-y-2 z-10">
 

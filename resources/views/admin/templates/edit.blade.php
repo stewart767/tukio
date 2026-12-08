@@ -16,6 +16,11 @@
             <p class="text-sm text-slate-500">Modify dynamic data fields, monetization tier, view paths, and visual attributes.</p>
         </div>
         <div class="flex items-center gap-3">
+            @if($template->artwork_path)
+                <a href="{{ route('admin.templates.editor', $template) }}" class="btn-secondary text-xs sm:text-sm text-purple-700 font-bold bg-purple-50 hover:bg-purple-100">
+                    Visual Box Editor
+                </a>
+            @endif
             <a href="{{ route('admin.templates.preview', $template) }}" target="_blank" class="btn-primary text-xs sm:text-sm">
                 Live Preview
             </a>

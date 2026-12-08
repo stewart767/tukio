@@ -123,6 +123,40 @@
 
         <!-- Right Column: Field Property Inspector & Settings (4 cols) -->
         <div class="lg:col-span-4 space-y-6">
+
+            <!-- Active Boxes Selector (Show / Hide Zones on Client Card) -->
+            <div class="rounded-3xl border border-slate-200 bg-white p-5 shadow-md space-y-3">
+                <div class="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                    <div>
+                        <span class="text-[10px] font-bold uppercase tracking-wider text-emerald-600">Client Card Visibility</span>
+                        <h3 class="text-sm font-bold text-slate-900">Active Boxes on Card</h3>
+                    </div>
+                    <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">Exact Sync</span>
+                </div>
+                <p class="text-[11px] text-slate-500 leading-snug">
+                    Only checked boxes will appear on the client invitation card &amp; PDF. Uncheck any box that is already printed on the artwork.
+                </p>
+                <div id="active-boxes-toggles" class="grid grid-cols-2 gap-2 pt-1">
+                    @php
+                        $togglePresets = [
+                            'guest_name' => 'Guest Name',
+                            'qr_code' => 'QR Code Pass',
+                            'invitation_text' => 'Invitation Text',
+                            'event_title' => 'Event Title',
+                            'event_date' => 'Event Date',
+                            'venue' => 'Venue',
+                            'couple_photo' => 'Couple Photo',
+                            'table_number' => 'Table Number',
+                        ];
+                    @endphp
+                    @foreach($togglePresets as $presetKey => $presetLabel)
+                        <label class="flex items-center gap-2 p-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-purple-50/50 cursor-pointer text-xs font-semibold text-slate-700 transition-colors">
+                            <input type="checkbox" class="toggle-box-checkbox rounded border-slate-300 text-purple-600 focus:ring-purple-500" data-key="{{ $presetKey }}">
+                            <span class="truncate">{{ $presetLabel }}</span>
+                        </label>
+                    @endforeach
+                </div>
+            </div>
             
             <!-- Active Selected Field Inspector Card -->
             <div class="rounded-3xl border border-slate-200 bg-white p-6 shadow-md space-y-5">
@@ -414,7 +448,49 @@ document.addEventListener('DOMContentLoaded', function() {
         }
 
         checkQrScannability();
+        syncToggleCheckboxes();
     }
+
+    const defaultBoxTemplates = {
+        guest_name: { label: 'Invitee / Guest Name', type: 'text', x: 0.15, y: 0.45, width: 0.70, height: 0.08, font_family: 'Playfair Display', font_size: 26, color: '#FFFFFF', alignment: 'center', is_editable: true },
+        qr_code: { label: 'QR Pass Code', type: 'qr', x: 0.76, y: 0.77, width: 0.16, height: 0.16, quiet_zone: 0.015 },
+        invitation_text: { label: 'Invitation Message', type: 'textarea', x: 0.12, y: 0.36, width: 0.76, height: 0.10, font_family: 'Georgia', font_size: 16, color: '#333333', alignment: 'center', is_editable: true },
+        event_title: { label: 'Event Title', type: 'text', x: 0.12, y: 0.24, width: 0.76, height: 0.08, font_family: 'Cinzel', font_size: 28, color: '#D4AF37', alignment: 'center', is_editable: true },
+        event_date: { label: 'Event Date', type: 'text', x: 0.20, y: 0.62, width: 0.60, height: 0.06, font_family: 'Montserrat', font_size: 16, color: '#333333', alignment: 'center', is_editable: true },
+        venue: { label: 'Venue & Location', type: 'text', x: 0.15, y: 0.70, width: 0.70, height: 0.06, font_family: 'Montserrat', font_size: 15, color: '#333333', alignment: 'center', is_editable: true },
+        couple_photo: { label: 'Couple Photo', type: 'image', x: 0.35, y: 0.10, width: 0.30, height: 0.20, fit: 'cover', border_radius: '8px', is_editable: true },
+        table_number: { label: 'Table Number', type: 'text', x: 0.08, y: 0.85, width: 0.25, height: 0.06, font_family: 'Montserrat', font_size: 14, color: '#333333', alignment: 'center', is_editable: true }
+    };
+
+    function syncToggleCheckboxes() {
+        document.querySelectorAll('.toggle-box-checkbox').forEach(cb => {
+            cb.checked = Boolean(fields[cb.dataset.key]);
+        });
+    }
+
+    document.querySelectorAll('.toggle-box-checkbox').forEach(cb => {
+        cb.addEventListener('change', function() {
+            const key = this.dataset.key;
+            if (this.checked) {
+                if (!fields[key]) {
+                    fields[key] = Object.assign({}, defaultBoxTemplates[key] || {
+                        label: key, type: 'text', x: 0.15, y: 0.50, width: 0.70, height: 0.07,
+                        font_family: 'Playfair Display', font_size: 20, color: '#333333', alignment: 'center', is_editable: true
+                    });
+                }
+                selectField(key);
+            } else {
+                if (fields[key]) {
+                    delete fields[key];
+                    if (selectedKey === key) {
+                        selectedKey = Object.keys(fields)[0] || null;
+                    }
+                    if (selectedKey) selectField(selectedKey);
+                    else renderBoxes();
+                }
+            }
+        });
+    });
 
     // Select field and populate inspector
     function selectField(key) {

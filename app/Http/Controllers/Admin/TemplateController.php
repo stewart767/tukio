@@ -215,8 +215,31 @@ class TemplateController extends Controller
             'description' => $request->description,
             'features' => $request->features ?: $template->features,
             'view_path' => $request->view_path ?: $template->view_path,
-            'placeholder_config' => $request->fields ?? [],
         ];
+
+        // Preserve visual editor coordinate fields when updating template metadata
+        $existingNormalized = $template->getNormalizedFields();
+        if (!empty($existingNormalized) || !empty($template->artwork_path)) {
+            if ($request->has('fields')) {
+                $selectedKeys = array_values(array_filter((array) $request->fields, 'is_string'));
+                $updatedFields = [];
+                foreach ($selectedKeys as $key) {
+                    if (isset($existingNormalized[$key])) {
+                        $updatedFields[$key] = $existingNormalized[$key];
+                    } else {
+                        $updatedFields[$key] = $this->buildDefaultFieldBox($key);
+                    }
+                }
+                $data['placeholder_config'] = [
+                    'fields' => $updatedFields,
+                    'artwork_width' => $template->artwork_width,
+                    'artwork_height' => $template->artwork_height,
+                    'updated_at' => now()->toIso8601String(),
+                ];
+            }
+        } else {
+            $data['placeholder_config'] = $request->fields ?? [];
+        }
 
         if ($request->hasFile('template_image')) {
             if ($template->preview_image) {
@@ -235,7 +258,9 @@ class TemplateController extends Controller
         $template->update($data);
 
         // Update fields
-        if ($request->has('fields')) {
+        if (isset($data['placeholder_config']['fields'])) {
+            $this->syncDetectedFieldsToDatabase($template, $data['placeholder_config']['fields']);
+        } elseif ($request->has('fields')) {
             $this->templateEngine->syncTemplateFields($template, $request->fields);
         }
 
@@ -542,9 +567,21 @@ class TemplateController extends Controller
 
     /**
      * Helper to sync normalized detected fields into template_fields records.
+     * Removes any previously stored fields that were deleted in the visual editor.
      */
     protected function syncDetectedFieldsToDatabase(Template $template, array $fields): void
     {
+        $activeKeys = array_keys($fields);
+
+        if (empty($activeKeys)) {
+            TemplateField::where('template_id', $template->id)->delete();
+            return;
+        }
+
+        TemplateField::where('template_id', $template->id)
+            ->whereNotIn('field_key', $activeKeys)
+            ->delete();
+
         $sort = 1;
         foreach ($fields as $key => $field) {
             TemplateField::updateOrCreate(
@@ -561,6 +598,57 @@ class TemplateController extends Controller
                 ]
             );
         }
+    }
+
+    /**
+     * Build a sensible default normalized bounding box when a field is newly enabled.
+     */
+    protected function buildDefaultFieldBox(string $key): array
+    {
+        if ($key === 'qr_code') {
+            return [
+                'field_key' => 'qr_code',
+                'label' => 'QR Pass Code',
+                'type' => 'qr',
+                'x' => 0.75,
+                'y' => 0.76,
+                'width' => 0.16,
+                'height' => 0.16,
+                'quiet_zone' => 0.015,
+                'confidence' => 1.0,
+                'status' => 'approved',
+            ];
+        }
+
+        if (str_contains($key, 'photo')) {
+            return [
+                'field_key' => $key,
+                'label' => ucwords(str_replace('_', ' ', $key)),
+                'type' => 'image',
+                'x' => 0.35,
+                'y' => 0.12,
+                'width' => 0.30,
+                'height' => 0.18,
+                'fit' => 'cover',
+                'border_radius' => '8px',
+                'is_editable' => true,
+            ];
+        }
+
+        return [
+            'field_key' => $key,
+            'label' => ucwords(str_replace('_', ' ', $key)),
+            'type' => 'text',
+            'x' => 0.15,
+            'y' => $key === 'guest_name' ? 0.45 : 0.55,
+            'width' => 0.70,
+            'height' => 0.08,
+            'font_family' => 'Playfair Display',
+            'font_size' => 24,
+            'color' => '#ffffff',
+            'alignment' => 'center',
+            'is_editable' => true,
+        ];
     }
 }
 
