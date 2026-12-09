@@ -46,6 +46,37 @@ class InvitationController extends Controller
             ->latest()
             ->paginate(15);
 
+        // Prepare all event invitations for bulk WhatsApp dispatch queue
+        $allInvitationsForWhatsapp = Invitation::where('event_id', $event->id)
+            ->with(['guest'])
+            ->latest()
+            ->get()
+            ->filter(fn ($inv) => !empty($inv->guest?->phone))
+            ->map(function ($inv) use ($event) {
+                $cleanPhone = preg_replace('/[^0-9]/', '', (string) $inv->guest->phone);
+                if (str_starts_with($cleanPhone, '0')) {
+                    $cleanPhone = '255' . substr($cleanPhone, 1);
+                } elseif (strlen($cleanPhone) === 9 && in_array($cleanPhone[0], ['6', '7'], true)) {
+                    $cleanPhone = '255' . $cleanPhone;
+                }
+                $cardUrl = $inv->slug ? route('invitation.show', ['slug' => $inv->slug]) : url('/');
+                $customMsg = trim((string) ($inv->whatsapp_message ?: "Unaalikwa rasmi kwenye {$event->title}."));
+                $fullMessage = "Habari {$inv->guest->full_name}!\n\n{$customMsg}\n\nFungua kadi yako rasmi ya mwaliko na QR Pass hapa:\n{$cardUrl}";
+
+                return [
+                    'id' => $inv->id,
+                    'guest_name' => $inv->guest->full_name,
+                    'phone' => $cleanPhone,
+                    'status' => $inv->status,
+                    'card_url' => $cardUrl,
+                    'wa_url' => 'https://wa.me/' . $cleanPhone . '?text=' . rawurlencode($fullMessage),
+                ];
+            })
+            ->values();
+
+        $whatsappSenderPhone = config('services.beem.from') ?: config('services.whatsapp.sender_phone', '255662199071');
+        $whatsappApiReady = $this->whatsAppService->isConfigured() || $this->beemWhatsAppService->isConfigured();
+
         // Calculate stats
         $stats = [
             'total_sent' => Invitation::where('event_id', $event->id)->count(),
@@ -54,7 +85,14 @@ class InvitationController extends Controller
             'failed' => Invitation::where('event_id', $event->id)->where('status', 'failed')->count(),
         ];
 
-        return view('host.invitations.index', compact('invitations', 'stats'));
+        return view('host.invitations.index', compact(
+            'invitations',
+            'stats',
+            'allInvitationsForWhatsapp',
+            'whatsappSenderPhone',
+            'whatsappApiReady',
+            'event'
+        ));
     }
 
     /**
@@ -202,10 +240,10 @@ class InvitationController extends Controller
             }
         }
 
-        // 2. Dispatch WhatsApp if 'whatsapp' or 'both' selected (Sender: 255638632570 / 0638632570)
+        // 2. Dispatch WhatsApp if 'whatsapp' or 'both' selected (Sender: 255662199071 / 0662199071)
         if (in_array($request->sending_method, ['whatsapp', 'both'], true)) {
             if (!$this->whatsAppService->isConfigured() && !$this->beemWhatsAppService->isConfigured()) {
-                $dispatchErrors[] = 'WhatsApp API kwa namba 0638632570 (+255638632570) bado haijawekwa API Token/Secret Key kwenye Admin Settings → WhatsApp.';
+                $dispatchErrors[] = 'WhatsApp API kwa namba 0662199071 (+255662199071) bado haijawekwa API Token/Secret Key kwenye Admin Settings → WhatsApp. Tumia kitufe cha "Send All to WhatsApp" kutuma moja kwa moja.';
             } else {
                 foreach ($createdInvitations as $invitation) {
                     if ($this->whatsAppService->isConfigured()) {
@@ -224,7 +262,7 @@ class InvitationController extends Controller
             }
         }
 
-        $senderDisplay = config('services.beem.from') ?: config('services.whatsapp.sender_phone', '255638632570');
+        $senderDisplay = config('services.beem.from') ?: config('services.whatsapp.sender_phone', '255662199071');
 
         if (!empty($dispatchErrors) && $whatsappDispatched === 0 && $request->sending_method === 'whatsapp') {
             return redirect()->route('host.invitations.index')
@@ -502,6 +540,77 @@ class InvitationController extends Controller
             
             return redirect()->back()->with('error', "Failed to resend invitation: {$e->getMessage()}");
         }
+    }
+
+    /**
+     * Send all event invitations via WhatsApp API using the configured sender number (0662199071 / 255662199071).
+     */
+    public function sendAllWhatsApp(Request $request)
+    {
+        $host = Auth::guard('host')->user();
+        $event = Event::where('host_id', $host->id)->first();
+
+        if (!$event) {
+            return redirect()->route('host.invitations.index')->with('error', 'No event found.');
+        }
+
+        $senderDisplay = config('services.beem.from') ?: config('services.whatsapp.sender_phone', '255662199071');
+
+        if (!$this->whatsAppService->isConfigured() && !$this->beemWhatsAppService->isConfigured()) {
+            return redirect()->route('host.invitations.index')
+                ->with('warning', "WhatsApp API ya {$senderDisplay} bado haijaunganishwa (weka Meta Access Token au Beem Secret Key kwenye Admin Settings → WhatsApp). Unaweza kutumia WhatsApp Direct Queue kwenye kitufe cha kijani kutuma moja kwa moja sasa hivi.");
+        }
+
+        $invitations = Invitation::where('event_id', $event->id)->with('guest')->get();
+        if ($invitations->isEmpty()) {
+            return redirect()->route('host.invitations.index')->with('warning', 'Hakuna mialiko ya kutuma bado.');
+        }
+
+        $sentCount = 0;
+        $failedCount = 0;
+
+        foreach ($invitations as $invitation) {
+            if (empty($invitation->guest?->phone)) {
+                $failedCount++;
+                continue;
+            }
+
+            $invitation = $this->invitationQrService->ensureQrCode($invitation);
+
+            if ($this->whatsAppService->isConfigured()) {
+                $whatsAppController = new \App\Http\Controllers\WhatsAppInvitationController(
+                    $this->whatsAppService,
+                    new \App\Services\InvitationImageGenerator(),
+                    $this->invitationQrService
+                );
+                $res = $whatsAppController->sendInvitation($invitation);
+                if (!empty($res['success'])) {
+                    $sentCount++;
+                } else {
+                    $failedCount++;
+                }
+            } elseif ($this->beemWhatsAppService->isConfigured()) {
+                $smsText = $this->bulkSmsService->prepareInvitationSmsText($invitation, $invitation->whatsapp_message);
+                $res = $this->beemWhatsAppService->sendTextToActiveSession($invitation->guest->phone, $smsText, (string) $invitation->id);
+                if (!empty($res['success'])) {
+                    $invitation->update(['status' => 'sent', 'sent_at' => now()]);
+                    $sentCount++;
+                } else {
+                    $failedCount++;
+                }
+            }
+        }
+
+        if ($sentCount > 0) {
+            $msg = "Mialiko {$sentCount} imetumwa WhatsApp kupitia {$senderDisplay}!";
+            if ($failedCount > 0) {
+                $msg .= " ({$failedCount} imeshindikana).";
+            }
+            return redirect()->route('host.invitations.index')->with('success', $msg);
+        }
+
+        return redirect()->route('host.invitations.index')
+            ->with('error', "Imeshindikana kutuma mialiko kupitia WhatsApp API ({$senderDisplay}). Hakiki API credentials kwenye Admin Settings → WhatsApp.");
     }
 
     /**

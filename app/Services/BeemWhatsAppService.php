@@ -18,8 +18,8 @@ class BeemWhatsAppService
         $cfg = config('services.beem');
         $this->apiKey = (string)($cfg['api_key'] ?? '');
         $this->secretKey = (string)($cfg['secret_key'] ?? '');
-        $rawFrom = (string)($cfg['from'] ?? '255638632570');
-        $this->from = $rawFrom !== '' ? $this->formatPhoneNumber($rawFrom) : '255638632570';
+        $rawFrom = (string)($cfg['from'] ?? '255662199071');
+        $this->from = $rawFrom !== '' ? $this->formatPhoneNumber($rawFrom) : '255662199071';
         $this->broadcastBase = (string)($cfg['broadcast_base'] ?? 'https://apibroadcast.beem.africa');
         $this->chatBase = (string)($cfg['chat_base'] ?? 'https://apichatcore.beem.africa');
     }
