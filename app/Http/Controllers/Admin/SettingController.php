@@ -81,7 +81,7 @@ class SettingController extends Controller
                 'beem' => [
                     'api_key' => $this->settings->get('whatsapp.beem.api_key'),
                     'secret_key' => $this->settings->get('whatsapp.beem.secret_key'),
-                    'from' => $this->settings->get('whatsapp.beem.from'),
+                    'from' => $this->settings->get('whatsapp.beem.from', config('services.beem.from', '255638632570')),
                     'broadcast_base' => $this->settings->get('whatsapp.beem.broadcast_base'),
                     'chat_base' => $this->settings->get('whatsapp.beem.chat_base'),
                 ],

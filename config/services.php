@@ -43,6 +43,7 @@ return [
         'webhook_verify_token' => env('WHATSAPP_WEBHOOK_VERIFY_TOKEN'),
         'access_token' => env('WHATSAPP_ACCESS_TOKEN'),
         'phone_number_id' => env('WHATSAPP_PHONE_NUMBER_ID'),
+        'sender_phone' => env('WHATSAPP_SENDER_PHONE', '255638632570'),
     ],
 
     'wazuh' => [
@@ -57,7 +58,7 @@ return [
     'beem' => [
         'api_key' => env('BEEM_API_KEY'),
         'secret_key' => env('BEEM_SECRET_KEY'),
-        'from' => env('BEEM_WHATSAPP_FROM'),
+        'from' => env('BEEM_WHATSAPP_FROM', '255638632570'),
         'broadcast_base' => env('BEEM_BROADCAST_BASE', 'https://apibroadcast.beem.africa'),
         'chat_base' => env('BEEM_CHAT_BASE', 'https://apichatcore.beem.africa'),
     ],

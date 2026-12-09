@@ -187,26 +187,53 @@ class InvitationController extends Controller
             $createdInvitations->push($invitation);
         }
 
+        $dispatchErrors = [];
+        $whatsappDispatched = 0;
+
         // 1. Dispatch Bulk SMS if 'sms' or 'both' selected
-        if (in_array($request->sending_method, ['sms', 'both'], true) && $this->bulkSmsService->isConfigured()) {
-            $this->bulkSmsService->sendBulkInvitationSms($createdInvitations, $request->description);
+        if (in_array($request->sending_method, ['sms', 'both'], true)) {
+            if ($this->bulkSmsService->isConfigured()) {
+                $smsRes = $this->bulkSmsService->sendBulkInvitationSms($createdInvitations, $request->description);
+                if (empty($smsRes['success'])) {
+                    $dispatchErrors[] = 'SMS: ' . ($smsRes['error'] ?? 'Failed to dispatch SMS');
+                }
+            } else {
+                $dispatchErrors[] = 'Bulk SMS API haijaunganishwa kwenye Admin Settings.';
+            }
         }
 
-        // 2. Dispatch WhatsApp if 'whatsapp' or 'both' selected
+        // 2. Dispatch WhatsApp if 'whatsapp' or 'both' selected (Sender: 255638632570 / 0638632570)
         if (in_array($request->sending_method, ['whatsapp', 'both'], true)) {
-            foreach ($createdInvitations as $invitation) {
-                if ($this->whatsAppService->isConfigured()) {
-                    $this->sendWhatsAppInvitation($invitation);
-                } elseif ($this->beemWhatsAppService->isConfigured() && $invitation->guest?->phone) {
-                    $smsText = $this->bulkSmsService->prepareInvitationSmsText($invitation, $request->description);
-                    $this->beemWhatsAppService->sendTextToActiveSession($invitation->guest->phone, $smsText, (string) $invitation->id);
+            if (!$this->whatsAppService->isConfigured() && !$this->beemWhatsAppService->isConfigured()) {
+                $dispatchErrors[] = 'WhatsApp API kwa namba 0638632570 (+255638632570) bado haijawekwa API Token/Secret Key kwenye Admin Settings → WhatsApp.';
+            } else {
+                foreach ($createdInvitations as $invitation) {
+                    if ($this->whatsAppService->isConfigured()) {
+                        $this->sendWhatsAppInvitation($invitation);
+                        $whatsappDispatched++;
+                    } elseif ($this->beemWhatsAppService->isConfigured() && $invitation->guest?->phone) {
+                        $smsText = $this->bulkSmsService->prepareInvitationSmsText($invitation, $request->description);
+                        $beemResult = $this->beemWhatsAppService->sendTextToActiveSession($invitation->guest->phone, $smsText, (string) $invitation->id);
+                        if (!empty($beemResult['success'])) {
+                            $whatsappDispatched++;
+                        } else {
+                            $dispatchErrors[] = ($invitation->guest->full_name ?? 'Guest') . ': ' . ($beemResult['error'] ?? 'Beem WhatsApp failed');
+                        }
+                    }
                 }
             }
         }
 
+        $senderDisplay = config('services.beem.from') ?: config('services.whatsapp.sender_phone', '255638632570');
+
+        if (!empty($dispatchErrors) && $whatsappDispatched === 0 && $request->sending_method === 'whatsapp') {
+            return redirect()->route('host.invitations.index')
+                ->with('warning', "Kadi zimetengenezwa lakini hazijaenda WhatsApp kupitia {$senderDisplay}: " . implode(' | ', array_slice($dispatchErrors, 0, 2)));
+        }
+
         $message = $request->sending_type === 'individual'
-            ? "Mwaliko umetumwa kikamilifu kwa {$targetGuests->first()?->full_name}!"
-            : "Mialiko imetumwa kikamilifu kwa wageni {$createdInvitations->count()}!";
+            ? "Mwaliko umetumwa kikamilifu kwa {$targetGuests->first()?->full_name} kupitia {$senderDisplay}!"
+            : "Mialiko imetumwa kikamilifu kwa wageni {$createdInvitations->count()} kupitia {$senderDisplay}!";
 
         return redirect()->route('host.invitations.index')->with('success', $message);
     }
