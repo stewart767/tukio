@@ -145,15 +145,52 @@
 
     <!-- Guests Table -->
     <div class="bg-white rounded-3xl border border-slate-200/90 shadow-xl shadow-slate-200/30 overflow-hidden">
-        <div class="p-6 border-b border-slate-100 flex items-center justify-between">
-            <h3 class="text-lg font-bold font-heading text-slate-900">All Registered Guests</h3>
-            <span class="text-xs font-semibold text-slate-400">{{ $guests->count() }} Total</span>
+        <div class="p-6 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+                <h3 class="text-lg font-bold font-heading text-slate-900">All Registered Guests</h3>
+                <button type="button" id="btnSelectAllToggle" onclick="toggleSelectAllVisible()" class="text-xs font-bold text-indigo-600 hover:text-indigo-700 bg-indigo-50 hover:bg-indigo-100 px-3 py-1.5 rounded-xl transition-colors">
+                    Select All
+                </button>
+            </div>
+            <span class="text-xs font-semibold text-slate-400">Showing {{ $guests->count() }} of {{ $stats['total'] }} Total</span>
+        </div>
+
+        <!-- Bulk Actions Bar (Hidden until at least 1 guest is selected) -->
+        <div id="bulkActionBar" class="hidden px-6 py-3.5 bg-indigo-50/90 border-b border-indigo-100 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-3 text-xs font-bold text-indigo-900">
+                <span id="selectedCountLabel">0 selected</span>
+                @if($stats['total'] > $guests->count())
+                    <button type="button" id="btnSelectAllPages" onclick="toggleSelectAllPages()" class="underline text-indigo-700 hover:text-indigo-900">
+                        Select all {{ $stats['total'] }} guests
+                    </button>
+                @endif
+                <button type="button" onclick="clearGuestSelection()" class="text-slate-500 hover:text-slate-700 font-semibold">
+                    Clear
+                </button>
+            </div>
+
+            <div class="flex items-center gap-2">
+                <form id="bulkDeleteForm" action="{{ route('host.guests.bulk-delete') }}" method="POST" onsubmit="return confirmBulkDelete()">
+                    @csrf
+                    <input type="hidden" name="select_all_guests" id="bulkSelectAllInput" value="0">
+                    <div id="bulkGuestIdsContainer"></div>
+                    <button type="submit" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm transition-colors">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                        </svg>
+                        <span>Delete Selected</span>
+                    </button>
+                </form>
+            </div>
         </div>
 
         <div class="overflow-x-auto">
             <table class="min-w-full divide-y divide-slate-100" id="guestsTable">
                 <thead class="bg-slate-50/75">
                     <tr>
+                        <th class="pl-6 pr-2 py-3.5 w-10 text-left">
+                            <input type="checkbox" id="selectAllGuestsCheckbox" onchange="handleMasterCheckbox(this)" class="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer" title="Select all visible guests">
+                        </th>
                         <th class="px-6 py-3.5 text-left text-xs font-bold text-slate-500 uppercase tracking-wider">Guest</th>
                         <th class="px-6 py-3.5 text-left text-xs font-bold text-slate-500 uppercase tracking-wider">Invitation Code</th>
                         <th class="px-6 py-3.5 text-left text-xs font-bold text-slate-500 uppercase tracking-wider">Pass Type</th>
@@ -166,6 +203,11 @@
                     @forelse($guests as $guest)
                         <tr class="hover:bg-slate-50/60 transition-colors guest-row" data-status="{{ strtolower($guest->status ?? 'pending') }}">
                             
+                            <!-- Row Checkbox -->
+                            <td class="pl-6 pr-2 py-4 whitespace-nowrap">
+                                <input type="checkbox" value="{{ $guest->id }}" onchange="updateSelectionState()" class="guest-checkbox h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer">
+                            </td>
+
                             <!-- Guest Name + Avatar -->
                             <td class="px-6 py-4 whitespace-nowrap">
                                 <div class="flex items-center gap-3">
@@ -236,7 +278,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="6" class="px-6 py-16 text-center">
+                            <td colspan="7" class="px-6 py-16 text-center">
                                 <div class="max-w-sm mx-auto flex flex-col items-center">
                                     <div class="w-16 h-16 rounded-3xl bg-indigo-50 text-indigo-500 flex items-center justify-center mb-4">
                                         <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -258,12 +300,130 @@
                 </tbody>
             </table>
         </div>
+
+        @if(method_exists($guests, 'hasPages') && $guests->hasPages())
+            <div class="px-6 py-4 border-t border-slate-100 bg-slate-50/50">
+                {{ $guests->links() }}
+            </div>
+        @endif
     </div>
 
 </div>
 
-<!-- Filter JavaScript -->
+<!-- Filter & Selection JavaScript -->
 <script>
+let allPagesSelected = false;
+const totalEventGuests = {{ (int) $stats['total'] }};
+
+function getVisibleCheckboxes() {
+    return Array.from(document.querySelectorAll('.guest-row'))
+        .filter(row => row.style.display !== 'none')
+        .map(row => row.querySelector('.guest-checkbox'))
+        .filter(Boolean);
+}
+
+function handleMasterCheckbox(master) {
+    allPagesSelected = false;
+    getVisibleCheckboxes().forEach(cb => {
+        cb.checked = master.checked;
+    });
+    updateSelectionState();
+}
+
+function toggleSelectAllVisible() {
+    const visible = getVisibleCheckboxes();
+    const allChecked = visible.length > 0 && visible.every(cb => cb.checked);
+    allPagesSelected = false;
+    visible.forEach(cb => { cb.checked = !allChecked; });
+    updateSelectionState();
+}
+
+function toggleSelectAllPages() {
+    allPagesSelected = !allPagesSelected;
+    if (allPagesSelected) {
+        document.querySelectorAll('.guest-checkbox').forEach(cb => { cb.checked = true; });
+    }
+    updateSelectionState();
+}
+
+function clearGuestSelection() {
+    allPagesSelected = false;
+    document.querySelectorAll('.guest-checkbox').forEach(cb => { cb.checked = false; });
+    const master = document.getElementById('selectAllGuestsCheckbox');
+    if (master) {
+        master.checked = false;
+        master.indeterminate = false;
+    }
+    updateSelectionState();
+}
+
+function updateSelectionState() {
+    const visible = getVisibleCheckboxes();
+    const allCheckedBoxes = Array.from(document.querySelectorAll('.guest-checkbox:checked'));
+    const visibleChecked = visible.filter(cb => cb.checked);
+
+    const master = document.getElementById('selectAllGuestsCheckbox');
+    if (master) {
+        master.checked = visible.length > 0 && visibleChecked.length === visible.length;
+        master.indeterminate = visibleChecked.length > 0 && visibleChecked.length < visible.length;
+    }
+
+    if (allCheckedBoxes.length < visible.length) {
+        allPagesSelected = false;
+    }
+
+    const bar = document.getElementById('bulkActionBar');
+    const label = document.getElementById('selectedCountLabel');
+    const toggleBtn = document.getElementById('btnSelectAllToggle');
+    const allPagesBtn = document.getElementById('btnSelectAllPages');
+
+    if (allCheckedBoxes.length > 0 || allPagesSelected) {
+        bar.classList.remove('hidden');
+        label.textContent = allPagesSelected
+            ? `All ${totalEventGuests} guests selected`
+            : `${allCheckedBoxes.length} guest(s) selected`;
+    } else {
+        bar.classList.add('hidden');
+    }
+
+    if (toggleBtn) {
+        toggleBtn.textContent = (visible.length > 0 && visibleChecked.length === visible.length) ? 'Deselect All' : 'Select All';
+    }
+
+    if (allPagesBtn) {
+        allPagesBtn.textContent = allPagesSelected
+            ? `All ${totalEventGuests} guests selected (click to limit to this page)`
+            : `Select all ${totalEventGuests} guests`;
+    }
+}
+
+function confirmBulkDelete() {
+    const container = document.getElementById('bulkGuestIdsContainer');
+    const allInput = document.getElementById('bulkSelectAllInput');
+    container.innerHTML = '';
+
+    if (allPagesSelected) {
+        allInput.value = '1';
+        return confirm(`Delete ALL ${totalEventGuests} guests from your event? This cannot be undone.`);
+    }
+
+    allInput.value = '0';
+    const checked = Array.from(document.querySelectorAll('.guest-checkbox:checked'));
+    if (checked.length === 0) {
+        return false;
+    }
+
+    checked.forEach(cb => {
+        const input = document.createElement('input');
+        input.type = 'hidden';
+        input.name = 'guest_ids[]';
+        input.value = cb.value;
+        container.appendChild(input);
+    });
+
+    return confirm(`Delete ${checked.length} selected guest(s)? This cannot be undone.`);
+}
+
 function filterGuestTable() {
     const searchVal = (document.getElementById('guestSearchInput')?.value || '').toLowerCase();
     const statusVal = (document.getElementById('guestStatusFilter')?.value || '').toLowerCase();
@@ -283,6 +443,7 @@ function filterGuestTable() {
             row.style.display = 'none';
         }
     });
+    updateSelectionState();
 }
 </script>
 @endsection

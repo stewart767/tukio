@@ -555,4 +555,35 @@ class GuestController extends Controller
 
         return redirect()->route('host.guests.index')->with('success', 'Guest deleted successfully!');
     }
+
+    /**
+     * Bulk delete selected guests (or all guests in this host's event).
+     */
+    public function bulkDestroy(Request $request)
+    {
+        $host = Auth::user();
+        $event = Event::where('host_id', $host->id)->first();
+
+        if (!$event) {
+            return redirect()->route('host.guests.index')->with('error', 'No event found.');
+        }
+
+        if ($request->boolean('select_all_guests')) {
+            $deleted = Guest::where('event_id', $event->id)->delete();
+            return redirect()->route('host.guests.index')
+                ->with('success', "Successfully deleted all {$deleted} guests.");
+        }
+
+        $request->validate([
+            'guest_ids' => 'required|array|min:1',
+            'guest_ids.*' => 'integer',
+        ]);
+
+        $deleted = Guest::where('event_id', $event->id)
+            ->whereIn('id', $request->input('guest_ids', []))
+            ->delete();
+
+        return redirect()->route('host.guests.index')
+            ->with('success', "Successfully deleted {$deleted} selected guest(s).");
+    }
 }

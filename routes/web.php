@@ -182,9 +182,10 @@ Route::prefix('host')->name('host.')->group(function () {
             });
             
             // Guest Management Routes
-            Route::resource('guests', App\Http\Controllers\Host\GuestController::class);
             Route::post('/guests/import', [App\Http\Controllers\Host\GuestController::class, 'import'])->name('guests.import');
+            Route::post('/guests/bulk-delete', [App\Http\Controllers\Host\GuestController::class, 'bulkDestroy'])->name('guests.bulk-delete');
             Route::get('/guests/template/download', [App\Http\Controllers\Host\GuestController::class, 'template'])->name('guests.template');
+            Route::resource('guests', App\Http\Controllers\Host\GuestController::class);
             
             Route::get('/invitations', [App\Http\Controllers\Host\InvitationController::class, 'index'])->name('invitations.index');
             Route::get('/invitations/create', [App\Http\Controllers\Host\InvitationController::class, 'create'])->name('invitations.create');
