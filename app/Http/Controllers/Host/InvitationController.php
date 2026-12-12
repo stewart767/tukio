@@ -94,7 +94,7 @@ class InvitationController extends Controller
                 $lines[] = 'Tafadhali tunza picha hii ya kadi yenye QR Code kwa ajili ya uthibitisho langoni. Karibu sana!';
 
                 $caption = implode("\n", $lines);
-                $photoUrl = route('host.invitations.download', ['invitation' => $inv, 'format' => 'png']);
+                $photoUrl = route('host.invitations.preview', ['invitation' => $inv, 'format' => 'png']);
 
                 return [
                     'id' => $inv->id,

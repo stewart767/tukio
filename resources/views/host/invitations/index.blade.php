@@ -331,13 +331,19 @@
                 <span id="waPhotoStatusText">Card photo copied! Press Ctrl+V in WhatsApp and hit Send.</span>
             </div>
 
-            <!-- Progress & Quick Next Button -->
-            <div class="flex flex-wrap items-center justify-between gap-3 bg-slate-50 border border-slate-200 rounded-2xl p-4">
-                <div>
-                    <p class="text-xs font-bold text-slate-800" id="waQueueProgress">0 of {{ ($allInvitationsForWhatsapp ?? collect())->count() }} sent in this session</p>
-                    <p class="text-[11px] text-slate-500">Sends the invitation card as a <strong>photo</strong> with welcoming message below (no link).</p>
+            <!-- Progress, Live Card Photo Preview & Quick Next Button -->
+            <div class="flex flex-col sm:flex-row items-center justify-between gap-4 bg-slate-50 border border-slate-200 rounded-2xl p-4">
+                <div class="flex items-center gap-3 min-w-0">
+                    <div class="w-16 h-20 rounded-xl overflow-hidden border border-slate-300 bg-slate-200 shrink-0 flex items-center justify-center shadow-sm">
+                        <img id="waActivePhotoPreview" src="" alt="Card Preview" class="w-full h-full object-cover hidden">
+                        <span id="waActivePhotoLoading" class="text-[9px] font-bold text-slate-500 text-center px-1">Card Photo</span>
+                    </div>
+                    <div class="min-w-0">
+                        <p class="text-xs font-bold text-slate-800" id="waQueueProgress">0 of {{ ($allInvitationsForWhatsapp ?? collect())->count() }} sent in this session</p>
+                        <p class="text-[11px] text-slate-500" id="waActiveGuestHint">Photo is preloaded so Ctrl+V pastes the card image straight into WhatsApp (no link).</p>
+                    </div>
                 </div>
-                <button type="button" id="btnWaSendNext" onclick="sendNextWhatsAppGuest()" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition-colors">
+                <button type="button" id="btnWaSendNext" onclick="sendNextWhatsAppGuest()" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition-colors shrink-0">
                     <span>Send Next Photo &rarr;</span>
                 </button>
             </div>
@@ -448,11 +454,53 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 });
 
+const waPhotoBlobCache = new Map();
+
+async function preloadWaPhoto(photoUrl, guestName) {
+    if (!photoUrl) return null;
+    if (waPhotoBlobCache.has(photoUrl)) {
+        const cached = waPhotoBlobCache.get(photoUrl);
+        updateWaPreviewImage(cached, guestName);
+        return cached;
+    }
+    try {
+        const resp = await fetch(photoUrl, { credentials: 'same-origin' });
+        if (!resp.ok) return null;
+        const ct = resp.headers.get('content-type') || '';
+        if (!ct.includes('image/')) return null;
+        const blob = await resp.blob();
+        waPhotoBlobCache.set(photoUrl, blob);
+        updateWaPreviewImage(blob, guestName);
+        return blob;
+    } catch (e) {
+        return null;
+    }
+}
+
+function updateWaPreviewImage(blob, guestName) {
+    const img = document.getElementById('waActivePhotoPreview');
+    const lbl = document.getElementById('waActivePhotoLoading');
+    const hint = document.getElementById('waActiveGuestHint');
+    if (img && blob) {
+        img.src = URL.createObjectURL(blob);
+        img.classList.remove('hidden');
+        if (lbl) lbl.classList.add('hidden');
+        if (hint && guestName) {
+            hint.textContent = `Ready: ${guestName}'s card photo loaded. Click Send Photo → then Ctrl+V in WhatsApp.`;
+        }
+    }
+}
+
 function openWhatsAppBulkModal() {
     const modal = document.getElementById('whatsappBulkModal');
     if (modal) {
         modal.classList.remove('hidden');
         modal.classList.add('flex');
+        // Preload first unsent guest's card photo immediately so clipboard copy is instant
+        const firstUnsent = document.querySelector('.wa-queue-item[data-sent="0"]');
+        if (firstUnsent) {
+            preloadWaPhoto(firstUnsent.getAttribute('data-photo-url'), firstUnsent.getAttribute('data-guest'));
+        }
     }
 }
 
@@ -501,31 +549,46 @@ async function sendCardPhotoToWhatsApp(photoUrl, waUrl, caption, guestName, apiU
         }
     }
 
-    // 2. Direct WhatsApp Mode: open WhatsApp SYNCHRONOUSLY so browser popup blockers NEVER block it
-    // and copy the card photo to clipboard in parallel (NO file download!)
-    const blobPromise = fetch(photoUrl, { credentials: 'same-origin' }).then(r => {
-        if (!r.ok) throw new Error('Failed to load card photo');
-        return r.blob();
-    });
+    // 2. Direct WhatsApp Mode: copy preloaded PNG photo while tab STILL has focus, then open WhatsApp immediately
+    let copied = false;
+    const preloadedBlob = waPhotoBlobCache.get(photoUrl) || await preloadWaPhoto(photoUrl, guestName);
 
-    // Trigger clipboard image copy immediately while still in user click gesture
-    let clipboardPromise = Promise.resolve(false);
-    if (navigator.clipboard && window.ClipboardItem) {
-        clipboardPromise = navigator.clipboard.write([
-            new ClipboardItem({ 'image/png': blobPromise })
-        ]).then(() => true).catch(() => false);
+    if (preloadedBlob && navigator.clipboard && window.ClipboardItem) {
+        try {
+            await navigator.clipboard.write([
+                new ClipboardItem({ 'image/png': preloadedBlob })
+            ]);
+            copied = true;
+        } catch (e) {
+            copied = false;
+        }
     }
 
-    // Open WhatsApp immediately (synchronously inside click event) directly to the guest's number!
+    // Open WhatsApp to the guest's phone number with welcoming caption pre-filled
     if (waUrl) {
-        window.open(waUrl, '_blank', 'noopener');
+        const win = window.open(waUrl, '_blank', 'noopener');
+        if (!win) {
+            // If popup blocker interfered after await, navigate via temporary link
+            const a = document.createElement('a');
+            a.href = waUrl;
+            a.target = '_blank';
+            a.rel = 'noopener';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+        }
     }
 
-    const copied = await clipboardPromise;
+    // Preload the next unsent guest's photo in the background
+    const nextUnsent = document.querySelector('.wa-queue-item[data-sent="0"]');
+    if (nextUnsent && nextUnsent.getAttribute('data-photo-url') !== photoUrl) {
+        preloadWaPhoto(nextUnsent.getAttribute('data-photo-url'), nextUnsent.getAttribute('data-guest'));
+    }
+
     showWaPhotoStatus(
         copied
-            ? `✓ WhatsApp opened for ${guestName} & card photo copied! Press Ctrl+V in WhatsApp to attach the photo and hit Send.`
-            : `✓ WhatsApp opened for ${guestName} with the welcoming message ready.`
+            ? `✓ ${guestName}'s card photo is copied! In WhatsApp, press Ctrl+V to attach the photo above the welcome message and hit Send.`
+            : `WhatsApp opened for ${guestName}. Right-click the Card Preview thumbnail above → Copy Image, then Ctrl+V in WhatsApp.`
     );
     return true;
 }
