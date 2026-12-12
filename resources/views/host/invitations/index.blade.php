@@ -210,8 +210,8 @@
                                         }
                                         $rowPassType = (strtolower((string) ($invitation->guest->guest_type ?? 'single')) === 'double' || ((int) ($invitation->guest->pax ?? 1)) > 1) ? 'DOUBLE' : 'SINGLE';
                                         $rowCouple = ($event->title ?? 'Harusi Yetu');
-                                        $rowMsg = "Habari *" . ($invitation->guest->full_name ?? 'Mgeni') . "*! ✨\n\nKaribu sana! Unaalikwa rasmi kushiriki nasi katika sherehe ya harusi ya *{$rowCouple}*.\n\n🎟️ Aina ya Kadi: *{$rowPassType}*\n\nTafadhali tunza picha hii ya kadi yenye QR Code kwa ajili ya uthibitisho langoni. Karibu sana!";
-                                        $rowPhotoUrl = route('host.invitations.download', ['invitation' => $invitation, 'format' => 'png']);
+                                        $rowMsg = "Habari *" . ($invitation->guest->full_name ?? 'Mgeni') . "*!\n\nKaribu sana! Unaalikwa rasmi kushiriki nasi katika sherehe ya harusi ya *{$rowCouple}*.\n\n*Aina ya Kadi:* {$rowPassType}\n\nTafadhali tunza picha hii ya kadi yenye QR Code kwa ajili ya uthibitisho langoni. Karibu sana!";
+                                        $rowPhotoUrl = route('host.invitations.preview', ['invitation' => $invitation, 'format' => 'png']);
                                         $rowApiUrl = route('host.invitations.send-whatsapp-photo', $invitation);
                                         $rowWaUrl = 'https://wa.me/' . $rowPhone . '?text=' . rawurlencode($rowMsg);
                                     @endphp
@@ -364,8 +364,13 @@
                             <p class="text-[11px] text-slate-500 font-mono">+{{ $item['phone'] }}</p>
                         </div>
                         <div class="flex items-center gap-1.5 shrink-0">
+                            @if(empty($whatsappApiReady))
+                                <button type="button" onclick="copyWhatsAppQueuePhoto({{ $idx }}, this)" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-bold transition-colors" title="Copy card photo to clipboard">
+                                    Copy Photo
+                                </button>
+                            @endif
                             <button type="button" onclick="sendWhatsAppQueueItem({{ $idx }})" class="wa-item-btn px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold shadow-sm transition-colors">
-                                {{ !empty($whatsappApiReady) ? 'Send Direct' : 'Send Photo' }}
+                                {{ !empty($whatsappApiReady) ? 'Send Direct' : 'Open WhatsApp' }}
                             </button>
                         </div>
                     </div>
@@ -591,6 +596,38 @@ async function sendCardPhotoToWhatsApp(photoUrl, waUrl, caption, guestName, apiU
             : `WhatsApp opened for ${guestName}. Right-click the Card Preview thumbnail above → Copy Image, then Ctrl+V in WhatsApp.`
     );
     return true;
+}
+
+async function copyWhatsAppQueuePhoto(index, btnEl) {
+    const item = document.querySelector(`.wa-queue-item[data-index="${index}"]`);
+    if (!item) return;
+    const photoUrl = item.getAttribute('data-photo-url');
+    const guestName = item.getAttribute('data-guest') || 'Guest';
+    if (btnEl) btnEl.textContent = 'Copying...';
+
+    const blob = await preloadWaPhoto(photoUrl, guestName);
+    if (!blob) {
+        if (btnEl) btnEl.textContent = 'Retry Copy';
+        showWaPhotoStatus(`Could not load PNG card photo for ${guestName}. Check server GD/artwork.`);
+        return;
+    }
+
+    try {
+        if (navigator.clipboard && window.ClipboardItem) {
+            await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+            if (btnEl) {
+                btnEl.textContent = 'Copied ✓';
+                btnEl.classList.remove('bg-slate-100', 'text-slate-800');
+                btnEl.classList.add('bg-emerald-100', 'text-emerald-800');
+            }
+            showWaPhotoStatus(`✓ ${guestName}'s card photo copied! Now click "Open WhatsApp" and press Ctrl+V to paste the photo above the message.`);
+            return;
+        }
+    } catch (e) {
+        // Fallback hint
+    }
+    if (btnEl) btnEl.textContent = 'Copy Photo';
+    showWaPhotoStatus(`Right-click the Card Preview thumbnail on the left → "Copy Image", then press Ctrl+V in WhatsApp.`);
 }
 
 async function sendWhatsAppQueueItem(index) {

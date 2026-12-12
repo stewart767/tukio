@@ -68,25 +68,27 @@ class InvitationController extends Controller
                     : 'SINGLE';
 
                 $lines = [
-                    "Habari *{$inv->guest->full_name}*! ✨",
+                    "Habari *{$inv->guest->full_name}*!",
                     '',
                     "Karibu sana! Unaalikwa rasmi kushiriki nasi katika sherehe ya harusi ya *{$coupleTitle}*.",
                 ];
 
                 $customMsg = trim((string) ($inv->whatsapp_message ?? ''));
-                if ($customMsg !== '') {
+                $isLegacyDefault = str_contains(strtolower($customMsg), 'click below to view your digital card')
+                    || str_contains(strtolower($customMsg), 'cordially invited to our special celebration');
+                if ($customMsg !== '' && !$isLegacyDefault) {
                     $lines[] = '';
                     $lines[] = $customMsg;
                 }
 
                 $details = [];
                 if ($event->date) {
-                    $details[] = '📅 Tarehe: ' . $event->date->format('d F Y');
+                    $details[] = '*Tarehe:* ' . $event->date->format('d F Y');
                 }
                 if ($event->venue) {
-                    $details[] = '📍 Ukumbi: ' . $event->venue;
+                    $details[] = '*Ukumbi:* ' . $event->venue;
                 }
-                $details[] = "🎟️ Aina ya Kadi: *{$passType}*";
+                $details[] = "*Aina ya Kadi:* {$passType}";
 
                 $lines[] = '';
                 $lines[] = implode("\n", $details);
