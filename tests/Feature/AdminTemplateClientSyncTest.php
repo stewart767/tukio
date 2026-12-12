@@ -175,6 +175,22 @@ class AdminTemplateClientSyncTest extends TestCase
         $this->assertStringNotContainsString('Zaburi 118:23', $html);
         $this->assertStringNotContainsString('FAMILIA YA BWANA &amp; BIBI INNOCENT MOSHI', $html);
         $this->assertStringNotContainsString('Kwa furaha, upendo na heshima kubwa', $html);
+
+        // 4. Guest submits RSVP via public invitation link -> MUST sync into event_rsvps for Host RSVP List
+        $rsvpResponse = $this->postJson(route('invitation.rsvp', ['slug' => $invitation->slug]), [
+            'rsvp_status' => 'attending',
+            'plus_one_count' => 1,
+            'rsvp_notes' => 'Hongera sana, nitakuwepo!',
+        ]);
+        $rsvpResponse->assertOk()->assertJson(['success' => true, 'rsvp_status' => 'attending']);
+
+        $this->assertDatabaseHas('event_rsvps', [
+            'event_id' => $event->id,
+            'guest_id' => $guest->id,
+            'full_name' => 'RICHARD NYAULINGO',
+            'attendance_status' => 'attending',
+            'plus_one_count' => 1,
+        ]);
     }
 
     public function test_corrupted_flat_placeholder_config_self_heals_from_template_fields_configuration(): void

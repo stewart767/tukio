@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\EventRsvp;
 use App\Models\Invitation;
 use App\Models\Guest;
 use App\Services\Invitations\InvitationRenderer;
@@ -101,7 +102,16 @@ class InvitationPublicController extends Controller
             ]);
         }
 
-        $invitation = Invitation::with('guest')->where('slug', $slug)->first();
+        $invitation = Invitation::with(['guest', 'event'])->where('slug', $slug)->first();
+
+        if (!$invitation) {
+            $guestByCode = Guest::with(['invitation.event', 'event'])
+                ->where('invitation_code', $slug)
+                ->first();
+            if ($guestByCode && $guestByCode->invitation) {
+                $invitation = $guestByCode->invitation;
+            }
+        }
 
         if (!$invitation) {
             return response()->json([
@@ -117,6 +127,38 @@ class InvitationPublicController extends Controller
             'plus_one_count' => (int) ($request->plus_one_count ?? 0),
             'rsvp_notes' => $request->rsvp_notes,
         ]);
+
+        // Sync RSVP into EventRsvp so it appears immediately in Host -> Event Website & RSVP -> Guest RSVP List
+        try {
+            $event = $invitation->event;
+            $guest = $invitation->guest;
+            if ($event && $guest) {
+                $website = $event->ensureWebsite();
+                EventRsvp::updateOrCreate(
+                    [
+                        'event_id' => $event->id,
+                        'guest_id' => $guest->id,
+                    ],
+                    [
+                        'event_website_id' => $website->id,
+                        'full_name' => $guest->full_name,
+                        'phone' => $guest->phone ?: '0000000000',
+                        'attendance_status' => $request->rsvp_status,
+                        'plus_one_count' => (int) ($request->plus_one_count ?? 0),
+                        'special_requests' => $request->rsvp_notes,
+                        'qr_code_path' => $invitation->qr_code_path,
+                        'invitation_channel' => $invitation->type ?: 'whatsapp',
+                        'ip_address' => $request->ip(),
+                        'user_agent' => substr((string) $request->userAgent(), 0, 255),
+                    ]
+                );
+            }
+        } catch (\Throwable $e) {
+            Log::warning('Failed to sync invitation RSVP into event_rsvps', [
+                'invitation_id' => $invitation->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
 
         $message = match ($request->rsvp_status) {
             'attending' => 'Asante sana! Tumepokea uthibitisho wako kuwa utajumuika nasi.',

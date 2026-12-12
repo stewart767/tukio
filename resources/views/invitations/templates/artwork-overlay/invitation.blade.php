@@ -45,8 +45,18 @@
                         <span>Download PDF</span>
                     </a>
                 @endif
-                <button type="button" onclick="document.getElementById('rsvp-modal').classList.remove('hidden')" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-xs font-bold text-white shadow-sm transition-all">
-                    <span>Thibitisha (RSVP)</span>
+                <button type="button" id="btn-open-rsvp" onclick="document.getElementById('rsvp-modal').classList.remove('hidden')" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-xs font-bold text-white shadow-sm transition-all">
+                    <span id="rsvp-btn-label">
+                        @if(($d['rsvp_status'] ?? 'pending') === 'attending')
+                            Umethibitisha (Nitahudhuria) ✓
+                        @elseif(($d['rsvp_status'] ?? 'pending') === 'declined')
+                            Umejibu (Sitoweza Kufika)
+                        @elseif(($d['rsvp_status'] ?? 'pending') === 'tentative')
+                            Umejibu (Sina Uhakika)
+                        @else
+                            Thibitisha (RSVP)
+                        @endif
+                    </span>
                 </button>
             </div>
         </div>
@@ -201,6 +211,12 @@
         .then(data => {
             btn.disabled = false;
             if (data.success) {
+                const lbl = document.getElementById('rsvp-btn-label');
+                if (lbl) {
+                    if (payload.rsvp_status === 'attending') lbl.textContent = 'Umethibitisha (Nitahudhuria) ✓';
+                    else if (payload.rsvp_status === 'declined') lbl.textContent = 'Umejibu (Sitoweza Kufika)';
+                    else lbl.textContent = 'Umejibu (Sina Uhakika)';
+                }
                 alert(data.message || 'Asante! Uthibitisho wako umepokelewa.');
                 document.getElementById('rsvp-modal').classList.add('hidden');
             } else {
