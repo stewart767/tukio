@@ -191,6 +191,7 @@ Route::prefix('host')->name('host.')->group(function () {
             Route::get('/invitations/create', [App\Http\Controllers\Host\InvitationController::class, 'create'])->name('invitations.create');
             Route::post('/invitations', [App\Http\Controllers\Host\InvitationController::class, 'store'])->name('invitations.store');
             Route::post('/invitations/send-all-whatsapp', [App\Http\Controllers\Host\InvitationController::class, 'sendAllWhatsApp'])->name('invitations.send-all-whatsapp');
+            Route::post('/invitations/{invitation}/send-whatsapp-photo', [App\Http\Controllers\Host\InvitationController::class, 'sendSingleWhatsAppPhoto'])->name('invitations.send-whatsapp-photo');
             Route::get('/invitations/{invitation}/download', [App\Http\Controllers\Host\InvitationController::class, 'download'])->name('invitations.download');
             Route::get('/invitations/{invitation}/preview', [App\Http\Controllers\Host\InvitationController::class, 'preview'])->name('invitations.preview');
             Route::delete('/invitations/{invitation}', [App\Http\Controllers\Host\InvitationController::class, 'destroy'])->name('invitations.destroy');

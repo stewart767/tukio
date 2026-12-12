@@ -103,13 +103,16 @@ class InvitationController extends Controller
                     'pass_type' => $passType,
                     'status' => $inv->status,
                     'photo_url' => $photoUrl,
+                    'send_api_url' => route('host.invitations.send-whatsapp-photo', $inv),
                     'caption' => $caption,
                     'wa_url' => 'https://wa.me/' . $cleanPhone . '?text=' . rawurlencode($caption),
                 ];
             })
             ->values();
 
-        $whatsappSenderPhone = config('services.beem.from') ?: config('services.whatsapp.sender_phone', '255662199071');
+        $rawBeemFrom = (string) config('services.beem.from', '');
+        $validBeemFrom = ($rawBeemFrom !== '' && !str_contains(strtolower($rawBeemFrom), 'xxx')) ? $rawBeemFrom : '';
+        $whatsappSenderPhone = $validBeemFrom ?: config('services.whatsapp.sender_phone', '255662199071');
         $whatsappApiReady = $this->whatsAppService->isConfigured() || $this->beemWhatsAppService->isConfigured();
 
         // Calculate stats
@@ -575,6 +578,46 @@ class InvitationController extends Controller
             
             return redirect()->back()->with('error', "Failed to resend invitation: {$e->getMessage()}");
         }
+    }
+
+    /**
+     * Send a single invitation card photo + welcoming caption directly via WhatsApp API (AJAX).
+     */
+    public function sendSingleWhatsAppPhoto(Invitation $invitation)
+    {
+        $host = Auth::guard('host')->user();
+        $event = Event::where('host_id', $host->id)->first();
+
+        if (!$event || $invitation->event_id !== $event->id) {
+            return response()->json(['success' => false, 'error' => 'Unauthorized'], 403);
+        }
+
+        if (!$this->whatsAppService->isConfigured() && !$this->beemWhatsAppService->isConfigured()) {
+            return response()->json([
+                'success' => false,
+                'needs_api' => true,
+                'error' => 'WhatsApp Cloud API is not configured yet for 0662199071. Add WHATSAPP_ACCESS_TOKEN and WHATSAPP_PHONE_NUMBER_ID in Admin Settings → WhatsApp.',
+            ], 422);
+        }
+
+        $invitation = $this->invitationQrService->ensureQrCode($invitation);
+
+        if ($this->whatsAppService->isConfigured()) {
+            $whatsAppController = new \App\Http\Controllers\WhatsAppInvitationController(
+                $this->whatsAppService,
+                new \App\Services\InvitationImageGenerator(),
+                $this->invitationQrService
+            );
+            $res = $whatsAppController->sendInvitation($invitation);
+            return response()->json($res, !empty($res['success']) ? 200 : 422);
+        }
+
+        $smsText = $this->bulkSmsService->prepareInvitationSmsText($invitation, $invitation->whatsapp_message);
+        $res = $this->beemWhatsAppService->sendTextToActiveSession($invitation->guest->phone, $smsText, (string) $invitation->id);
+        if (!empty($res['success'])) {
+            $invitation->update(['status' => 'sent', 'sent_at' => now()]);
+        }
+        return response()->json($res, !empty($res['success']) ? 200 : 422);
     }
 
     /**

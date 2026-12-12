@@ -212,11 +212,12 @@
                                         $rowCouple = ($event->title ?? 'Harusi Yetu');
                                         $rowMsg = "Habari *" . ($invitation->guest->full_name ?? 'Mgeni') . "*! ✨\n\nKaribu sana! Unaalikwa rasmi kushiriki nasi katika sherehe ya harusi ya *{$rowCouple}*.\n\n🎟️ Aina ya Kadi: *{$rowPassType}*\n\nTafadhali tunza picha hii ya kadi yenye QR Code kwa ajili ya uthibitisho langoni. Karibu sana!";
                                         $rowPhotoUrl = route('host.invitations.download', ['invitation' => $invitation, 'format' => 'png']);
+                                        $rowApiUrl = route('host.invitations.send-whatsapp-photo', $invitation);
                                         $rowWaUrl = 'https://wa.me/' . $rowPhone . '?text=' . rawurlencode($rowMsg);
                                     @endphp
                                     @if(!empty($rowPhone))
                                         <button type="button"
-                                                onclick="sendCardPhotoToWhatsApp(@js($rowPhotoUrl), @js($rowWaUrl), @js($rowMsg), @js($invitation->guest->full_name ?? 'Guest'))"
+                                                onclick="sendCardPhotoToWhatsApp(@js($rowPhotoUrl), @js($rowWaUrl), @js($rowMsg), @js($invitation->guest->full_name ?? 'Guest'), @js($rowApiUrl))"
                                                 class="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50 transition-colors"
                                                 title="Send Card Photo &amp; Welcome Caption on WhatsApp">
                                             <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
@@ -349,6 +350,7 @@
                          data-sent="0"
                          data-guest="{{ $item['guest_name'] }}"
                          data-photo-url="{{ $item['photo_url'] }}"
+                         data-api-url="{{ $item['send_api_url'] }}"
                          data-caption="{{ $item['caption'] }}"
                          data-url="{{ $item['wa_url'] }}">
                         <div class="min-w-0">
@@ -356,11 +358,8 @@
                             <p class="text-[11px] text-slate-500 font-mono">+{{ $item['phone'] }}</p>
                         </div>
                         <div class="flex items-center gap-1.5 shrink-0">
-                            <a href="{{ $item['photo_url'] }}" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold transition-colors" title="Download Card Photo (PNG)">
-                                PNG
-                            </a>
-                            <button type="button" onclick="sendWhatsAppQueueItem({{ $idx }})" class="wa-item-btn px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white border border-emerald-200 text-[11px] font-bold transition-colors">
-                                Send Photo
+                            <button type="button" onclick="sendWhatsAppQueueItem({{ $idx }})" class="wa-item-btn px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold shadow-sm transition-colors">
+                                {{ !empty($whatsappApiReady) ? 'Send Direct' : 'Send Photo' }}
                             </button>
                         </div>
                     </div>
@@ -474,47 +473,79 @@ function showWaPhotoStatus(msg) {
     }
 }
 
-async function sendCardPhotoToWhatsApp(photoUrl, waUrl, caption, guestName) {
-    try {
-        showWaPhotoStatus(`Preparing card photo for ${guestName}...`);
-        const response = await fetch(photoUrl, { credentials: 'same-origin' });
-        if (!response.ok) throw new Error('Failed to load card photo');
-        const blob = await response.blob();
-        const safeName = (guestName || 'Guest').replace(/[^a-zA-Z0-9_-]/g, '_');
-        const file = new File([blob], `Invitation_${safeName}.png`, { type: 'image/png' });
+const WHATSAPP_API_READY = @json(!empty($whatsappApiReady));
 
-        // 1. Mobile / Native Web Share API (shares photo + welcoming caption directly into WhatsApp!)
-        if (navigator.canShare && navigator.canShare({ files: [file] })) {
-            await navigator.share({
-                files: [file],
-                text: caption,
-                title: `Invitation - ${guestName}`
+async function sendCardPhotoToWhatsApp(photoUrl, waUrl, caption, guestName, apiUrl = null) {
+    // 1. TRUE 1-Click Direct Send via Meta / Beem WhatsApp API (zero downloads, zero tabs)
+    if (WHATSAPP_API_READY && apiUrl) {
+        try {
+            showWaPhotoStatus(`Sending card photo directly to ${guestName} on WhatsApp...`);
+            const res = await fetch(apiUrl, {
+                method: 'POST',
+                headers: {
+                    'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                    'Accept': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest'
+                }
             });
-            showWaPhotoStatus(`Shared card photo & welcome caption for ${guestName}!`);
-            return true;
+            const data = await res.json();
+            if (res.ok && data.success) {
+                showWaPhotoStatus(`✓ Card photo & welcome message sent directly to ${guestName} on WhatsApp!`);
+                return true;
+            }
+            showWaPhotoStatus(`API error for ${guestName}: ${data.error || 'Could not send directly'}`);
+            return false;
+        } catch (err) {
+            showWaPhotoStatus(`Network error sending to ${guestName}: ${err.message}`);
+            return false;
         }
+    }
 
-        // 2. Desktop: Copy PNG card photo to clipboard + open WhatsApp with welcoming caption (NO link)
-        let copied = false;
-        if (navigator.clipboard && window.ClipboardItem) {
-            try {
-                await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-                copied = true;
-            } catch (clipErr) {
-                copied = false;
+    // 2. Direct Browser / Phone Mode (NO file download!)
+    try {
+        showWaPhotoStatus(`Copying card photo for ${guestName} to clipboard...`);
+
+        // Pass Promise<Blob> synchronously into ClipboardItem so Firefox & Chrome keep user-gesture permission
+        const blobPromise = fetch(photoUrl, { credentials: 'same-origin' }).then(r => {
+            if (!r.ok) throw new Error('Failed to load card photo');
+            return r.blob();
+        });
+
+        // Mobile native share (directly shares photo + welcoming caption into WhatsApp!)
+        if (navigator.canShare) {
+            const blob = await blobPromise;
+            const safeName = (guestName || 'Guest').replace(/[^a-zA-Z0-9_-]/g, '_');
+            const file = new File([blob], `Invitation_${safeName}.png`, { type: 'image/png' });
+            if (navigator.canShare({ files: [file] })) {
+                await navigator.share({
+                    files: [file],
+                    text: caption,
+                    title: `Invitation - ${guestName}`
+                });
+                showWaPhotoStatus(`✓ Shared card photo & welcome caption for ${guestName}!`);
+                return true;
             }
         }
 
-        if (!copied) {
-            // Fallback: trigger PNG download so user can drop it into WhatsApp
-            const dlUrl = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = dlUrl;
-            a.download = `Invitation_${safeName}.png`;
-            document.body.appendChild(a);
-            a.click();
-            a.remove();
-            setTimeout(() => URL.revokeObjectURL(dlUrl), 3000);
+        // Desktop clipboard image copy (NO download!)
+        let copied = false;
+        if (navigator.clipboard && window.ClipboardItem) {
+            try {
+                await navigator.clipboard.write([
+                    new ClipboardItem({ 'image/png': blobPromise })
+                ]);
+                copied = true;
+            } catch (clipErr) {
+                try {
+                    const blob = await blobPromise;
+                    await navigator.clipboard.write([
+                        new ClipboardItem({ 'image/png': blob })
+                    ]);
+                    copied = true;
+                } catch (e2) {
+                    copied = false;
+                }
+            }
         }
 
         if (waUrl) {
@@ -523,15 +554,15 @@ async function sendCardPhotoToWhatsApp(photoUrl, waUrl, caption, guestName) {
 
         showWaPhotoStatus(
             copied
-                ? `Card photo for ${guestName} copied! Press Ctrl+V in WhatsApp to attach the photo above the welcome message and hit Send.`
-                : `Card photo for ${guestName} downloaded! Attach it in the opened WhatsApp chat above the welcome message and hit Send.`
+                ? `✓ Photo copied (not downloaded)! Press Ctrl+V in WhatsApp to paste the card photo above the welcome message and hit Send.`
+                : `Opened WhatsApp for ${guestName}. Tip: Use Chrome/Edge or connect Meta WhatsApp Cloud API in Admin Settings → WhatsApp for 1-click automatic photo sending.`
         );
         return true;
     } catch (err) {
         if (waUrl) {
             window.open(waUrl, '_blank', 'noopener');
         }
-        showWaPhotoStatus(`Opened WhatsApp for ${guestName}. Click PNG to attach the card photo.`);
+        showWaPhotoStatus(`Opened WhatsApp for ${guestName}. Connect Meta WhatsApp Cloud API in Admin Settings → WhatsApp for 1-click direct photo sending.`);
         return false;
     }
 }
@@ -542,24 +573,30 @@ async function sendWhatsAppQueueItem(index) {
     const btn = item.querySelector('.wa-item-btn');
     if (btn) {
         btn.disabled = true;
-        btn.textContent = 'Preparing...';
+        btn.textContent = 'Sending...';
     }
 
     const photoUrl = item.getAttribute('data-photo-url');
+    const apiUrl = item.getAttribute('data-api-url');
     const waUrl = item.getAttribute('data-url');
     const caption = item.getAttribute('data-caption') || '';
     const guestName = item.getAttribute('data-guest') || 'Guest';
 
-    await sendCardPhotoToWhatsApp(photoUrl, waUrl, caption, guestName);
+    const ok = await sendCardPhotoToWhatsApp(photoUrl, waUrl, caption, guestName, apiUrl);
 
-    item.setAttribute('data-sent', '1');
-    if (btn) {
+    if (ok) {
+        item.setAttribute('data-sent', '1');
+        if (btn) {
+            btn.disabled = false;
+            btn.textContent = 'Sent ✓';
+            btn.classList.remove('bg-emerald-600', 'hover:bg-emerald-700');
+            btn.classList.add('bg-slate-800', 'text-emerald-300');
+        }
+        updateWaQueueProgress();
+    } else if (btn) {
         btn.disabled = false;
-        btn.textContent = 'Sent ✓';
-        btn.classList.remove('bg-emerald-50', 'text-emerald-700', 'border-emerald-200');
-        btn.classList.add('bg-emerald-600', 'text-white', 'border-emerald-600');
+        btn.textContent = 'Retry';
     }
-    updateWaQueueProgress();
 }
 
 function sendNextWhatsAppGuest() {
