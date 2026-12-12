@@ -211,6 +211,7 @@ class TemplateFieldResolver
             'pax' => $guest?->pax ?: ($plusOneCount > 0 ? $plusOneCount + 1 : 1),
             'pax_label' => ($guest?->pax ?? 1) > 1 ? 'Watu ' . ($guest?->pax ?? 2) . ' (Double Entry)' : 'Mtu 1 (Single Entry)',
             'guest_type' => $guestType,
+            'pass_type_label' => (strtolower((string) $guestType) === 'double' || ((int) ($guest?->pax ?? 1)) > 1) ? 'DOUBLE' : 'SINGLE',
             'guest_plus_one' => $plusOneCount,
             'is_personalized' => (bool) $guest,
 

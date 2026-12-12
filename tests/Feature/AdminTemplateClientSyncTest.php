@@ -159,9 +159,17 @@ class AdminTemplateClientSyncTest extends TestCase
         $previewResponse->assertOk();
         $html = $previewResponse->getContent();
 
-        // Guest name and QR code MUST be rendered
+        // Guest name, QR code, and DOUBLE pass badge MUST be rendered
         $this->assertStringContainsString('RICHARD NYAULINGO', $html);
         $this->assertStringContainsString('<svg', $html);
+        $this->assertStringContainsString('DOUBLE', $html);
+
+        // Switching guest to single MUST render SINGLE under QR code
+        $guest->update(['guest_type' => 'single', 'pax' => 1]);
+        $singleHtml = $this->actingAs($host, 'host')
+            ->get(route('host.invitations.preview', $invitation))
+            ->getContent();
+        $this->assertStringContainsString('SINGLE', $singleHtml);
 
         // Legacy fallback text MUST NOT appear on the card!
         $this->assertStringNotContainsString('Zaburi 118:23', $html);

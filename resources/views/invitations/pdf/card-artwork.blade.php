@@ -276,13 +276,18 @@
                         }
                     }
                 @endphp
-                <div class="zone" style="left: {{ $left }}%; top: {{ max(0, $top - 2.8) }}%; width: {{ $w }}%; text-align: center; color: #E5C158; font-size: 8px; font-weight: 800; letter-spacing: 2px;">
-                    QR PASS
-                </div>
+                @php
+                    $passTypeBadge = strtoupper((string) ($d['pass_type_label'] ?? ((strtolower((string) ($d['guest_type'] ?? 'single')) === 'double' || (int) ($d['pax'] ?? 1) > 1) ? 'DOUBLE' : 'SINGLE')));
+                @endphp
                 <div class="zone qr-box" style="left: {{ $left }}%; top: {{ $top }}%; width: {{ $w }}%; height: {{ $h }}%; border: 2px solid #D4AF37; border-radius: 10px; background: #ffffff; padding: 4px;">
                     @if($qrBase64)
                         <img src="{{ $qrBase64 }}" style="width: 100%; height: 100%;" alt="QR Code">
                     @endif
+                </div>
+                <div class="zone" style="left: {{ $left }}%; top: {{ min(95.5, $top + $h + 0.8) }}%; width: {{ $w }}%; text-align: center;">
+                    <span style="display: inline-block; background-color: #0f172a; border: 1px solid #D4AF37; color: #F9D976; font-size: 8px; font-weight: 900; letter-spacing: 1.5px; padding: 2px 6px; border-radius: 4px; text-transform: uppercase;">
+                        {{ $passTypeBadge }}
+                    </span>
                 </div>
             @elseif($type === 'image' || str_contains($key, 'photo'))
                 @php

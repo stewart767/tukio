@@ -52,7 +52,8 @@
                 $receptionTime = $fields['reception_time']['custom_text'] ?? ($d['reception_time'] ?? '18:00hrs');
 
                 $rsvpContacts = $fields['rsvp_contacts']['custom_text'] ?? ($d['rsvp_contacts'] ?? 'Willy Kea - 0715 388 975 • Saumu Kinega - 0716 736 557');
-                $packageLabel = $fields['package_label']['custom_text'] ?? ($d['package_label'] ?? (($d['pax'] ?? 1) > 1 ? 'DOUBLE' : 'VIP PASS'));
+                $defaultPassType = (strtolower((string) ($d['guest_type'] ?? 'single')) === 'double' || (int) ($d['pax'] ?? 1) > 1) ? 'DOUBLE' : 'SINGLE';
+                $packageLabel = $fields['package_label']['custom_text'] ?? ($d['pass_type_label'] ?? ($d['package_label'] ?? $defaultPassType));
                 $qrValue = $d['qr_code_value'] ?? ($d['verification_url'] ?? 'TUKIO360-ENTRY-PASS');
             @endphp
 
@@ -183,9 +184,15 @@
                     @endphp
 
                     @if($type === 'qr' || $key === 'qr_code')
-                        <div class="absolute flex flex-col items-center justify-center pointer-events-auto" style="left: {{ $left }}%; top: {{ $top }}%; width: {{ $w }}%; height: {{ $h }}%; z-index: 25;">
-                            <div class="w-full h-full p-1.5 bg-white rounded-xl shadow-xl border-2 border-[#D4AF37] flex items-center justify-center cursor-pointer hover:scale-105 transition-transform [&>svg]:w-full [&>svg]:h-full" onclick="document.getElementById('qr-modal') && document.getElementById('qr-modal').classList.remove('hidden')">
+                        @php
+                            $passTypeBadge = strtoupper((string) ($d['pass_type_label'] ?? ((strtolower((string) ($d['guest_type'] ?? 'single')) === 'double' || (int) ($d['pax'] ?? 1) > 1) ? 'DOUBLE' : 'SINGLE')));
+                        @endphp
+                        <div class="absolute flex flex-col items-center justify-start pointer-events-auto" style="left: {{ $left }}%; top: {{ $top }}%; width: {{ $w }}%; height: {{ $h }}%; z-index: 25;">
+                            <div class="w-full flex-1 min-h-0 p-1.5 bg-white rounded-xl shadow-xl border-2 border-[#D4AF37] flex items-center justify-center cursor-pointer hover:scale-105 transition-transform [&>svg]:w-full [&>svg]:h-full" onclick="document.getElementById('qr-modal') && document.getElementById('qr-modal').classList.remove('hidden')">
                                 {!! \SimpleSoftwareIO\QrCode\Facades\QrCode::size(200)->margin(0)->generate($d['qr_code_value'] ?? ($d['verification_url'] ?? 'TUKIO360-ENTRY-PASS')) !!}
+                            </div>
+                            <div class="mt-1 px-2.5 py-0.5 rounded-md bg-[#0f172a] border border-[#D4AF37] text-[#F9D976] text-[9px] sm:text-[11px] font-black uppercase tracking-[0.18em] leading-none shadow-md whitespace-nowrap select-none">
+                                {{ $passTypeBadge }}
                             </div>
                         </div>
                     @elseif($type === 'image' || str_contains($key, 'photo'))

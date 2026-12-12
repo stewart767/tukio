@@ -131,6 +131,20 @@ class InvitationImageGenerator
                             imagecopyresampled($image, $qrImg, $pxX + $quietZone, $pxY + $quietZone, 0, 0, $qrSize, $qrSize, imagesx($qrImg), imagesy($qrImg));
                             imagedestroy($qrImg);
                         }
+
+                        // Draw SINGLE / DOUBLE badge underneath the QR code
+                        $passType = (strtolower((string) ($data['guest_type'] ?? 'single')) === 'double' || ((int) ($data['pax'] ?? 1)) > 1)
+                            ? 'DOUBLE'
+                            : 'SINGLE';
+                        $badgeBg = imagecolorallocate($image, 15, 23, 42);
+                        $badgeText = imagecolorallocate($image, 249, 217, 118);
+                        $badgeY = $pxY + $qrSize + ($quietZone * 2) + 4;
+                        $badgeW = $qrSize + ($quietZone * 2);
+                        $badgeH = max(22, (int) round(24 * $scale));
+                        if ($badgeY + $badgeH < $height) {
+                            imagefilledrectangle($image, $pxX, $badgeY, $pxX + $badgeW, $badgeY + $badgeH, $badgeBg);
+                            $this->drawBoundedText($image, $passType, $pxX, $badgeY, $badgeW, $badgeH, (int) max(11, round(13 * $scale)), $badgeText, $fontPath, 'center');
+                        }
                     } catch (\Throwable $e) {
                         Log::error('Normalized QR code rendering failed', ['error' => $e->getMessage()]);
                     }
