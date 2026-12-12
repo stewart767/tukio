@@ -501,70 +501,33 @@ async function sendCardPhotoToWhatsApp(photoUrl, waUrl, caption, guestName, apiU
         }
     }
 
-    // 2. Direct Browser / Phone Mode (NO file download!)
-    try {
-        showWaPhotoStatus(`Copying card photo for ${guestName} to clipboard...`);
+    // 2. Direct WhatsApp Mode: open WhatsApp SYNCHRONOUSLY so browser popup blockers NEVER block it
+    // and copy the card photo to clipboard in parallel (NO file download!)
+    const blobPromise = fetch(photoUrl, { credentials: 'same-origin' }).then(r => {
+        if (!r.ok) throw new Error('Failed to load card photo');
+        return r.blob();
+    });
 
-        // Pass Promise<Blob> synchronously into ClipboardItem so Firefox & Chrome keep user-gesture permission
-        const blobPromise = fetch(photoUrl, { credentials: 'same-origin' }).then(r => {
-            if (!r.ok) throw new Error('Failed to load card photo');
-            return r.blob();
-        });
-
-        // Mobile native share (directly shares photo + welcoming caption into WhatsApp!)
-        if (navigator.canShare) {
-            const blob = await blobPromise;
-            const safeName = (guestName || 'Guest').replace(/[^a-zA-Z0-9_-]/g, '_');
-            const file = new File([blob], `Invitation_${safeName}.png`, { type: 'image/png' });
-            if (navigator.canShare({ files: [file] })) {
-                await navigator.share({
-                    files: [file],
-                    text: caption,
-                    title: `Invitation - ${guestName}`
-                });
-                showWaPhotoStatus(`✓ Shared card photo & welcome caption for ${guestName}!`);
-                return true;
-            }
-        }
-
-        // Desktop clipboard image copy (NO download!)
-        let copied = false;
-        if (navigator.clipboard && window.ClipboardItem) {
-            try {
-                await navigator.clipboard.write([
-                    new ClipboardItem({ 'image/png': blobPromise })
-                ]);
-                copied = true;
-            } catch (clipErr) {
-                try {
-                    const blob = await blobPromise;
-                    await navigator.clipboard.write([
-                        new ClipboardItem({ 'image/png': blob })
-                    ]);
-                    copied = true;
-                } catch (e2) {
-                    copied = false;
-                }
-            }
-        }
-
-        if (waUrl) {
-            window.open(waUrl, '_blank', 'noopener');
-        }
-
-        showWaPhotoStatus(
-            copied
-                ? `✓ Photo copied (not downloaded)! Press Ctrl+V in WhatsApp to paste the card photo above the welcome message and hit Send.`
-                : `Opened WhatsApp for ${guestName}. Tip: Use Chrome/Edge or connect Meta WhatsApp Cloud API in Admin Settings → WhatsApp for 1-click automatic photo sending.`
-        );
-        return true;
-    } catch (err) {
-        if (waUrl) {
-            window.open(waUrl, '_blank', 'noopener');
-        }
-        showWaPhotoStatus(`Opened WhatsApp for ${guestName}. Connect Meta WhatsApp Cloud API in Admin Settings → WhatsApp for 1-click direct photo sending.`);
-        return false;
+    // Trigger clipboard image copy immediately while still in user click gesture
+    let clipboardPromise = Promise.resolve(false);
+    if (navigator.clipboard && window.ClipboardItem) {
+        clipboardPromise = navigator.clipboard.write([
+            new ClipboardItem({ 'image/png': blobPromise })
+        ]).then(() => true).catch(() => false);
     }
+
+    // Open WhatsApp immediately (synchronously inside click event) directly to the guest's number!
+    if (waUrl) {
+        window.open(waUrl, '_blank', 'noopener');
+    }
+
+    const copied = await clipboardPromise;
+    showWaPhotoStatus(
+        copied
+            ? `✓ WhatsApp opened for ${guestName} & card photo copied! Press Ctrl+V in WhatsApp to attach the photo and hit Send.`
+            : `✓ WhatsApp opened for ${guestName} with the welcoming message ready.`
+    );
+    return true;
 }
 
 async function sendWhatsAppQueueItem(index) {
