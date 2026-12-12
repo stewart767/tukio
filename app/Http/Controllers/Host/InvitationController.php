@@ -46,30 +46,65 @@ class InvitationController extends Controller
             ->latest()
             ->paginate(15);
 
-        // Prepare all event invitations for bulk WhatsApp dispatch queue
+        // Prepare all event invitations for WhatsApp photo + welcoming caption dispatch (NO URL links)
+        $customData = is_array($event->custom_data) ? $event->custom_data : (json_decode((string) $event->custom_data, true) ?: []);
+        $coupleTitle = $customData['couple_names'] ?? $event->title ?? 'Sherehe Yetu';
+
         $allInvitationsForWhatsapp = Invitation::where('event_id', $event->id)
             ->with(['guest'])
             ->latest()
             ->get()
             ->filter(fn ($inv) => !empty($inv->guest?->phone))
-            ->map(function ($inv) use ($event) {
+            ->map(function ($inv) use ($event, $coupleTitle) {
                 $cleanPhone = preg_replace('/[^0-9]/', '', (string) $inv->guest->phone);
                 if (str_starts_with($cleanPhone, '0')) {
                     $cleanPhone = '255' . substr($cleanPhone, 1);
                 } elseif (strlen($cleanPhone) === 9 && in_array($cleanPhone[0], ['6', '7'], true)) {
                     $cleanPhone = '255' . $cleanPhone;
                 }
-                $cardUrl = $inv->slug ? route('invitation.show', ['slug' => $inv->slug]) : url('/');
-                $customMsg = trim((string) ($inv->whatsapp_message ?: "Unaalikwa rasmi kwenye {$event->title}."));
-                $fullMessage = "Habari {$inv->guest->full_name}!\n\n{$customMsg}\n\nFungua kadi yako rasmi ya mwaliko na QR Pass hapa:\n{$cardUrl}";
+
+                $passType = (strtolower((string) ($inv->guest->guest_type ?? 'single')) === 'double' || ((int) ($inv->guest->pax ?? 1)) > 1)
+                    ? 'DOUBLE'
+                    : 'SINGLE';
+
+                $lines = [
+                    "Habari *{$inv->guest->full_name}*! ✨",
+                    '',
+                    "Karibu sana! Unaalikwa rasmi kushiriki nasi katika sherehe ya harusi ya *{$coupleTitle}*.",
+                ];
+
+                $customMsg = trim((string) ($inv->whatsapp_message ?? ''));
+                if ($customMsg !== '') {
+                    $lines[] = '';
+                    $lines[] = $customMsg;
+                }
+
+                $details = [];
+                if ($event->date) {
+                    $details[] = '📅 Tarehe: ' . $event->date->format('d F Y');
+                }
+                if ($event->venue) {
+                    $details[] = '📍 Ukumbi: ' . $event->venue;
+                }
+                $details[] = "🎟️ Aina ya Kadi: *{$passType}*";
+
+                $lines[] = '';
+                $lines[] = implode("\n", $details);
+                $lines[] = '';
+                $lines[] = 'Tafadhali tunza picha hii ya kadi yenye QR Code kwa ajili ya uthibitisho langoni. Karibu sana!';
+
+                $caption = implode("\n", $lines);
+                $photoUrl = route('host.invitations.download', ['invitation' => $inv, 'format' => 'png']);
 
                 return [
                     'id' => $inv->id,
                     'guest_name' => $inv->guest->full_name,
                     'phone' => $cleanPhone,
+                    'pass_type' => $passType,
                     'status' => $inv->status,
-                    'card_url' => $cardUrl,
-                    'wa_url' => 'https://wa.me/' . $cleanPhone . '?text=' . rawurlencode($fullMessage),
+                    'photo_url' => $photoUrl,
+                    'caption' => $caption,
+                    'wa_url' => 'https://wa.me/' . $cleanPhone . '?text=' . rawurlencode($caption),
                 ];
             })
             ->values();

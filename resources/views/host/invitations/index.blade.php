@@ -208,15 +208,21 @@
                                         if (str_starts_with($rowPhone, '0')) {
                                             $rowPhone = '255' . substr($rowPhone, 1);
                                         }
-                                        $rowCardUrl = $invitation->slug ? route('invitation.show', ['slug' => $invitation->slug]) : url('/');
-                                        $rowMsg = "Habari " . ($invitation->guest->full_name ?? 'Mgeni') . "!\n\n" . trim((string) ($invitation->whatsapp_message ?: "Unaalikwa rasmi kwenye " . ($event->title ?? 'tukio letu') . ".")) . "\n\nFungua kadi yako rasmi na QR Pass hapa:\n" . $rowCardUrl;
+                                        $rowPassType = (strtolower((string) ($invitation->guest->guest_type ?? 'single')) === 'double' || ((int) ($invitation->guest->pax ?? 1)) > 1) ? 'DOUBLE' : 'SINGLE';
+                                        $rowCouple = ($event->title ?? 'Harusi Yetu');
+                                        $rowMsg = "Habari *" . ($invitation->guest->full_name ?? 'Mgeni') . "*! ✨\n\nKaribu sana! Unaalikwa rasmi kushiriki nasi katika sherehe ya harusi ya *{$rowCouple}*.\n\n🎟️ Aina ya Kadi: *{$rowPassType}*\n\nTafadhali tunza picha hii ya kadi yenye QR Code kwa ajili ya uthibitisho langoni. Karibu sana!";
+                                        $rowPhotoUrl = route('host.invitations.download', ['invitation' => $invitation, 'format' => 'png']);
+                                        $rowWaUrl = 'https://wa.me/' . $rowPhone . '?text=' . rawurlencode($rowMsg);
                                     @endphp
                                     @if(!empty($rowPhone))
-                                        <a href="https://wa.me/{{ $rowPhone }}?text={{ rawurlencode($rowMsg) }}" target="_blank" class="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50 transition-colors" title="Send via WhatsApp">
+                                        <button type="button"
+                                                onclick="sendCardPhotoToWhatsApp(@js($rowPhotoUrl), @js($rowWaUrl), @js($rowMsg), @js($invitation->guest->full_name ?? 'Guest'))"
+                                                class="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50 transition-colors"
+                                                title="Send Card Photo &amp; Welcome Caption on WhatsApp">
                                             <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
                                                 <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.23-.382a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z"/>
                                             </svg>
-                                        </a>
+                                        </button>
                                     @endif
                                     <a href="{{ route('host.invitations.download', $invitation) }}" class="p-1.5 rounded-lg text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 transition-colors" title="Download Card Image">
                                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -313,33 +319,50 @@
                     </form>
                 </div>
             @else
-                <div class="rounded-2xl bg-amber-50 border border-amber-200 p-3.5 text-[11px] text-amber-900 leading-relaxed">
-                    <strong>Direct WhatsApp Web / Desktop Mode:</strong> Make sure WhatsApp Web or WhatsApp Desktop is logged in with <strong>0662199071</strong>. Click <strong>"Send Next Guest"</strong> below to send each guest's personalized card link one after another. (To enable 1-click background API sending, connect Meta Cloud API or Beem API credentials for 0662199071 in <em>Admin Settings → WhatsApp</em>.)
+                <div class="rounded-2xl bg-emerald-50 border border-emerald-200 p-3.5 text-[11px] text-emerald-900 leading-relaxed">
+                    <strong>Photo + Welcome Caption Mode (No Links):</strong> Make sure WhatsApp Web / Desktop is logged in with <strong>0662199071</strong>. Clicking <strong>"Send Photo"</strong> automatically copies the guest's personalized card <strong>photo</strong> and opens their WhatsApp chat with the welcoming message already typed — just press <strong>Ctrl+V</strong> and hit <strong>Send</strong>! (On mobile, it shares the photo &amp; caption directly.)
                 </div>
             @endif
+
+            <!-- Live Toast inside Modal -->
+            <div id="waPhotoStatusBanner" class="hidden rounded-xl bg-slate-900 text-emerald-300 px-4 py-2.5 text-xs font-bold flex items-center gap-2">
+                <span>✓</span>
+                <span id="waPhotoStatusText">Card photo copied! Press Ctrl+V in WhatsApp and hit Send.</span>
+            </div>
 
             <!-- Progress & Quick Next Button -->
             <div class="flex flex-wrap items-center justify-between gap-3 bg-slate-50 border border-slate-200 rounded-2xl p-4">
                 <div>
                     <p class="text-xs font-bold text-slate-800" id="waQueueProgress">0 of {{ ($allInvitationsForWhatsapp ?? collect())->count() }} sent in this session</p>
-                    <p class="text-[11px] text-slate-500">Click "Send Next Guest" to open each guest's WhatsApp chat with their card link ready.</p>
+                    <p class="text-[11px] text-slate-500">Sends the invitation card as a <strong>photo</strong> with welcoming message below (no link).</p>
                 </div>
                 <button type="button" id="btnWaSendNext" onclick="sendNextWhatsAppGuest()" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition-colors">
-                    <span>Send Next Guest &rarr;</span>
+                    <span>Send Next Photo &rarr;</span>
                 </button>
             </div>
 
             <!-- Guest List Queue -->
             <div class="max-h-72 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-2xl" id="waQueueList">
                 @foreach(($allInvitationsForWhatsapp ?? collect()) as $idx => $item)
-                    <div class="px-4 py-3 flex items-center justify-between gap-3 hover:bg-slate-50 transition-colors wa-queue-item" data-index="{{ $idx }}" data-sent="0" data-url="{{ $item['wa_url'] }}">
+                    <div class="px-4 py-3 flex items-center justify-between gap-3 hover:bg-slate-50 transition-colors wa-queue-item"
+                         data-index="{{ $idx }}"
+                         data-sent="0"
+                         data-guest="{{ $item['guest_name'] }}"
+                         data-photo-url="{{ $item['photo_url'] }}"
+                         data-caption="{{ $item['caption'] }}"
+                         data-url="{{ $item['wa_url'] }}">
                         <div class="min-w-0">
-                            <p class="text-xs font-bold text-slate-900 truncate">{{ $idx + 1 }}. {{ $item['guest_name'] }}</p>
+                            <p class="text-xs font-bold text-slate-900 truncate">{{ $idx + 1 }}. {{ $item['guest_name'] }} <span class="ml-1 px-1.5 py-0.5 rounded bg-slate-900 text-amber-300 text-[9px] font-black">{{ $item['pass_type'] }}</span></p>
                             <p class="text-[11px] text-slate-500 font-mono">+{{ $item['phone'] }}</p>
                         </div>
-                        <button type="button" onclick="sendWhatsAppQueueItem({{ $idx }})" class="wa-item-btn px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white border border-emerald-200 text-[11px] font-bold transition-colors shrink-0">
-                            Send on WhatsApp
-                        </button>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                            <a href="{{ $item['photo_url'] }}" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold transition-colors" title="Download Card Photo (PNG)">
+                                PNG
+                            </a>
+                            <button type="button" onclick="sendWhatsAppQueueItem({{ $idx }})" class="wa-item-btn px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white border border-emerald-200 text-[11px] font-bold transition-colors">
+                                Send Photo
+                            </button>
+                        </div>
                     </div>
                 @endforeach
             </div>
@@ -442,16 +465,96 @@ function closeWhatsAppBulkModal() {
     }
 }
 
-function sendWhatsAppQueueItem(index) {
+function showWaPhotoStatus(msg) {
+    const banner = document.getElementById('waPhotoStatusBanner');
+    const text = document.getElementById('waPhotoStatusText');
+    if (banner && text) {
+        text.textContent = msg;
+        banner.classList.remove('hidden');
+    }
+}
+
+async function sendCardPhotoToWhatsApp(photoUrl, waUrl, caption, guestName) {
+    try {
+        showWaPhotoStatus(`Preparing card photo for ${guestName}...`);
+        const response = await fetch(photoUrl, { credentials: 'same-origin' });
+        if (!response.ok) throw new Error('Failed to load card photo');
+        const blob = await response.blob();
+        const safeName = (guestName || 'Guest').replace(/[^a-zA-Z0-9_-]/g, '_');
+        const file = new File([blob], `Invitation_${safeName}.png`, { type: 'image/png' });
+
+        // 1. Mobile / Native Web Share API (shares photo + welcoming caption directly into WhatsApp!)
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+            await navigator.share({
+                files: [file],
+                text: caption,
+                title: `Invitation - ${guestName}`
+            });
+            showWaPhotoStatus(`Shared card photo & welcome caption for ${guestName}!`);
+            return true;
+        }
+
+        // 2. Desktop: Copy PNG card photo to clipboard + open WhatsApp with welcoming caption (NO link)
+        let copied = false;
+        if (navigator.clipboard && window.ClipboardItem) {
+            try {
+                await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+                copied = true;
+            } catch (clipErr) {
+                copied = false;
+            }
+        }
+
+        if (!copied) {
+            // Fallback: trigger PNG download so user can drop it into WhatsApp
+            const dlUrl = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = dlUrl;
+            a.download = `Invitation_${safeName}.png`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(dlUrl), 3000);
+        }
+
+        if (waUrl) {
+            window.open(waUrl, '_blank', 'noopener');
+        }
+
+        showWaPhotoStatus(
+            copied
+                ? `Card photo for ${guestName} copied! Press Ctrl+V in WhatsApp to attach the photo above the welcome message and hit Send.`
+                : `Card photo for ${guestName} downloaded! Attach it in the opened WhatsApp chat above the welcome message and hit Send.`
+        );
+        return true;
+    } catch (err) {
+        if (waUrl) {
+            window.open(waUrl, '_blank', 'noopener');
+        }
+        showWaPhotoStatus(`Opened WhatsApp for ${guestName}. Click PNG to attach the card photo.`);
+        return false;
+    }
+}
+
+async function sendWhatsAppQueueItem(index) {
     const item = document.querySelector(`.wa-queue-item[data-index="${index}"]`);
     if (!item) return;
-    const url = item.getAttribute('data-url');
-    if (url) {
-        window.open(url, '_blank', 'noopener');
-    }
-    item.setAttribute('data-sent', '1');
     const btn = item.querySelector('.wa-item-btn');
     if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Preparing...';
+    }
+
+    const photoUrl = item.getAttribute('data-photo-url');
+    const waUrl = item.getAttribute('data-url');
+    const caption = item.getAttribute('data-caption') || '';
+    const guestName = item.getAttribute('data-guest') || 'Guest';
+
+    await sendCardPhotoToWhatsApp(photoUrl, waUrl, caption, guestName);
+
+    item.setAttribute('data-sent', '1');
+    if (btn) {
+        btn.disabled = false;
         btn.textContent = 'Sent ✓';
         btn.classList.remove('bg-emerald-50', 'text-emerald-700', 'border-emerald-200');
         btn.classList.add('bg-emerald-600', 'text-white', 'border-emerald-600');

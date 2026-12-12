@@ -77,14 +77,13 @@ class WhatsAppInvitationController extends Controller
                 ];
             }
 
-            // Prepare WhatsApp message
-            $message = $this->prepareInvitationMessage($invitation, $guest, $event);
-            $caption = $guest->full_name . " - You're invited!";
+            // Prepare welcoming caption below the card photo (no URL link)
+            $caption = $this->prepareInvitationMessage($invitation, $guest, $event);
+            $recipientPhone = $guest->phone ?: $guest->phone_number;
 
-            // Send invitation via WhatsApp
-            $result = $this->whatsAppService->sendInvitationWithImage(
-                $guest->phone_number,
-                $message,
+            // Send invitation card photo with welcoming caption directly below it
+            $result = $this->whatsAppService->sendImageMessage(
+                $recipientPhone,
                 $tempImagePath,
                 $caption
             );
@@ -337,33 +336,46 @@ class WhatsAppInvitationController extends Controller
     }
 
     /**
-     * Prepare WhatsApp invitation message
+     * Prepare WhatsApp welcoming caption shown below the invitation card photo (no link).
      */
     protected function prepareInvitationMessage(Invitation $invitation, Guest $guest, Event $event): string
     {
-        $message = $invitation->whatsapp_message ?? "You're invited to our special event!";
-        
-        // Add event details
-        $message .= "\n\n" . $event->title;
-        
+        $customData = is_array($event->custom_data) ? $event->custom_data : (json_decode((string) $event->custom_data, true) ?: []);
+        $coupleTitle = $customData['couple_names'] ?? $event->title ?? 'Sherehe Yetu';
+        $passType = (strtolower((string) ($guest->guest_type ?? 'single')) === 'double' || ((int) ($guest->pax ?? 1)) > 1)
+            ? 'DOUBLE'
+            : 'SINGLE';
+
+        $lines = [
+            "Habari *{$guest->full_name}*! ✨",
+            '',
+            "Karibu sana! Unaalikwa rasmi kushiriki nasi katika sherehe ya harusi ya *{$coupleTitle}*.",
+        ];
+
+        $hostNote = trim((string) ($invitation->whatsapp_message ?? ''));
+        if ($hostNote !== '') {
+            $lines[] = '';
+            $lines[] = $hostNote;
+        }
+
+        $details = [];
         if ($event->date) {
-            $message .= "\nDate: " . $event->date->format('F d, Y');
+            $details[] = '📅 Tarehe: ' . $event->date->format('d F Y');
         }
-        
         if ($event->time) {
-            $message .= "\nTime: " . $event->time;
+            $details[] = '⏰ Muda: ' . $event->time;
         }
-        
         if ($event->venue) {
-            $message .= "\nVenue: " . $event->venue;
+            $details[] = '📍 Ukumbi: ' . $event->venue;
         }
-        
-        // Add QR code info
-        $verificationUrl = $this->invitationQrService->getVerificationUrl($invitation);
-        $message .= "\n\nScan the attached QR code or verify here: " . $verificationUrl;
-        $message .= "\n\nRSVP now!";
-        
-        return $message;
+        $details[] = "🎟️ Aina ya Kadi: *{$passType}*";
+
+        $lines[] = '';
+        $lines[] = implode("\n", $details);
+        $lines[] = '';
+        $lines[] = 'Tafadhali tunza picha hii ya kadi yenye QR Code kwa ajili ya uthibitisho langoni. Karibu sana!';
+
+        return implode("\n", $lines);
     }
 
     /**
