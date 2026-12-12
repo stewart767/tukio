@@ -67,6 +67,8 @@ class InvitationController extends Controller
                     ? 'DOUBLE'
                     : 'SINGLE';
 
+                $cardUrl = $inv->slug ? route('invitation.show', ['slug' => $inv->slug]) : url('/');
+
                 $lines = [
                     "Habari *{$inv->guest->full_name}*!",
                     '',
@@ -93,7 +95,9 @@ class InvitationController extends Controller
                 $lines[] = '';
                 $lines[] = implode("\n", $details);
                 $lines[] = '';
-                $lines[] = 'Tafadhali tunza picha hii ya kadi yenye QR Code kwa ajili ya uthibitisho langoni. Karibu sana!';
+                $lines[] = "Bonyeza kiungo hiki kufungua na kupakua (download) kadi yako rasmi ya mwaliko yenye QR Code:\n{$cardUrl}";
+                $lines[] = '';
+                $lines[] = 'Karibu sana!';
 
                 $caption = implode("\n", $lines);
                 $photoUrl = route('host.invitations.preview', ['invitation' => $inv, 'format' => 'png']);
@@ -104,6 +108,7 @@ class InvitationController extends Controller
                     'phone' => $cleanPhone,
                     'pass_type' => $passType,
                     'status' => $inv->status,
+                    'card_url' => $cardUrl,
                     'photo_url' => $photoUrl,
                     'send_api_url' => route('host.invitations.send-whatsapp-photo', $inv),
                     'caption' => $caption,
