@@ -9,6 +9,8 @@ use Illuminate\Support\Facades\Log;
 
 class BulkSmsService
 {
+    public const MAX_SMS_LENGTH = 160;
+
     protected string $apiKey;
     protected string $secretKey;
     protected string $senderId;
@@ -167,33 +169,132 @@ class BulkSmsService
     }
 
     /**
-     * Build personalized Swahili invitation SMS containing Guest Name, Venue, Date, Gate PIN, and Digital Card URL.
+     * Normalize text to single-line GSM-7 safe characters so Beem counts 160 chars per SMS.
+     */
+    protected function sanitizeGsmText(string $text): string
+    {
+        $replacements = [
+            "\r\n" => ' ',
+            "\n" => ' ',
+            "\r" => ' ',
+            '‘' => "'",
+            '’' => "'",
+            '“' => '"',
+            '”' => '"',
+            '–' => '-',
+            '—' => '-',
+            '…' => '...',
+            '•' => '-',
+        ];
+        $text = strtr($text, $replacements);
+        // Strip emojis / non-ASCII symbols that force UCS-2 (70-char SMS limit)
+        $text = preg_replace('/[^\x20-\x7E]/', '', $text) ?? $text;
+        $text = preg_replace('/\s+/', ' ', $text) ?? $text;
+
+        return trim($text);
+    }
+
+    /**
+     * Build concise invitation SMS (strictly <= 160 chars for Beem Africa single-SMS limit)
+     * containing the Guest Name, Event details, and Card Number (invitation_code).
      */
     public function prepareInvitationSmsText(Invitation $invitation, ?string $customMessage = null): string
     {
+        $invitation->loadMissing(['guest', 'event']);
         $guest = $invitation->guest;
         $event = $invitation->event;
 
-        $guestName = $guest?->full_name ?: 'Mgeni Rasmi';
-        $eventTitle = $event?->title ?: 'Tukio Rasmi';
-        $venue = $event?->venue ?: '';
+        $guestName = $this->sanitizeGsmText((string) ($guest?->full_name ?: 'Mgeni'));
+        $eventTitle = $this->sanitizeGsmText((string) ($event?->title ?: 'Tukio'));
+        $venue = $this->sanitizeGsmText((string) ($event?->venue ?: ''));
         $dateFormatted = $event?->date ? Carbon::parse($event->date)->format('d/m/Y') : '';
-        $time = $event?->time ?: '';
-        $table = $guest?->table_number ?: 'VIP';
-        $pin = $guest?->pin_code ?: $invitation->sms_code;
-        $pax = max(1, (int) ($guest?->pax ?? 1));
+        $passType = (strtolower((string) ($guest?->guest_type ?? 'single')) === 'double' || ((int) ($guest?->pax ?? 1)) > 1)
+            ? 'DOUBLE'
+            : 'SINGLE';
 
-        $cardUrl = $invitation->slug && \Illuminate\Support\Facades\Route::has('invitation.show')
-            ? route('invitation.show', ['slug' => $invitation->slug])
-            : url('/invitation/' . ($invitation->slug ?: $guest?->invitation_code));
+        // Always ensure we have a Card Number (invitation_code)
+        $cardNo = trim((string) ($guest?->invitation_code ?: ''));
+        if ($cardNo === '' && $guest) {
+            $cardNo = str_pad((string) random_int(10000, 99999), 5, '0', STR_PAD_LEFT);
+            $guest->update(['invitation_code' => $cardNo]);
+        }
+        if ($cardNo === '') {
+            $cardNo = trim((string) ($guest?->pin_code ?: $invitation->sms_code ?: ''));
+        }
 
-        $intro = $customMessage ? trim($customMessage) : "Habari {$guestName}, unaalikwa kwenye {$eventTitle}.";
+        // Mandatory suffix with Card Number (never truncated)
+        $cardSuffix = $cardNo !== ''
+            ? "Kadi No: {$cardNo} ({$passType})."
+            : "Kadi: {$passType}.";
 
-        $details = "Tarehe: {$dateFormatted} Saa {$time}. Ukumbi: {$venue}. Meza: {$table} (Watu: {$pax}).";
-        $gatePass = $pin ? " Gate PIN: {$pin}." : '';
-        $linkPart = " Kadi & QR: {$cardUrl}";
+        // Ignore legacy WhatsApp default placeholder text
+        $cleanCustom = $this->sanitizeGsmText((string) ($customMessage ?? ''));
+        $lowerCustom = strtolower($cleanCustom);
+        $isLegacyDefault = $cleanCustom === ''
+            || str_contains($lowerCustom, 'click below to view your digital card')
+            || str_contains($lowerCustom, 'cordially invited to our special celebration');
 
-        return trim("{$intro} {$details}{$gatePass}{$linkPart}");
+        // Keep guest name concise if extremely long
+        if (strlen($guestName) > 28) {
+            $guestName = rtrim(substr($guestName, 0, 27)) . '.';
+        }
+
+        $prefix = "Habari {$guestName}, ";
+        $maxLen = self::MAX_SMS_LENGTH;
+        $available = $maxLen - strlen($prefix) - strlen($cardSuffix) - 1; // 1 space before suffix
+
+        if (!$isLegacyDefault) {
+            $body = $cleanCustom;
+            // Append date if it fits comfortably
+            if ($dateFormatted !== '' && strlen($body) + strlen(" Trh:{$dateFormatted}.") <= $available) {
+                $body = rtrim($body, '. ') . ". Trh:{$dateFormatted}.";
+            }
+            if (strlen($body) > $available) {
+                $body = rtrim(substr($body, 0, max(0, $available - 3)), ' .,;:') . '...';
+            }
+            $sms = trim("{$prefix}{$body} {$cardSuffix}");
+        } else {
+            // Try full concise format first: event + date + venue
+            $candidates = [];
+            $datePart = $dateFormatted !== '' ? " Trh:{$dateFormatted}." : '';
+            $venuePart = $venue !== '' ? " Ukumbi:{$venue}." : '';
+
+            $candidates[] = "unaalikwa {$eventTitle}.{$datePart}{$venuePart}";
+            $candidates[] = "unaalikwa {$eventTitle}.{$datePart}";
+            if ($venue !== '') {
+                $shortVenue = strlen($venue) > 20 ? substr($venue, 0, 20) : $venue;
+                $shortTitle = strlen($eventTitle) > 25 ? substr($eventTitle, 0, 25) : $eventTitle;
+                $candidates[] = "unaalikwa {$shortTitle}.{$datePart} Ukumbi:{$shortVenue}.";
+            }
+            $candidates[] = "unaalikwa {$eventTitle}.";
+
+            $chosenBody = null;
+            foreach ($candidates as $candidate) {
+                $candidate = $this->sanitizeGsmText($candidate);
+                if (strlen($candidate) <= $available) {
+                    $chosenBody = $candidate;
+                    break;
+                }
+            }
+
+            if ($chosenBody === null) {
+                $fallback = $this->sanitizeGsmText("unaalikwa {$eventTitle}.{$datePart}");
+                $chosenBody = rtrim(substr($fallback, 0, max(0, $available - 3)), ' .,;:') . '...';
+            }
+
+            $sms = trim("{$prefix}{$chosenBody} {$cardSuffix}");
+        }
+
+        // Final hard cap at 160 characters while preserving Card Number at the end
+        if (strlen($sms) > $maxLen) {
+            $keepHead = max(0, $maxLen - strlen($cardSuffix) - 1);
+            $sms = rtrim(substr($sms, 0, $keepHead)) . ' ' . $cardSuffix;
+            if (strlen($sms) > $maxLen) {
+                $sms = substr($sms, 0, $maxLen);
+            }
+        }
+
+        return $sms;
     }
 
     /**

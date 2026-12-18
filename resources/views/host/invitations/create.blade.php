@@ -165,13 +165,16 @@
 
             <!-- Step 3: Message Text -->
             <div class="space-y-2">
-                <label for="description" class="modern-label text-sm font-bold text-slate-900">
-                    Step 3: Invitation Text Message
-                </label>
+                <div class="flex items-center justify-between gap-2">
+                    <label for="description" class="modern-label text-sm font-bold text-slate-900">
+                        Step 3: Invitation Text Message
+                    </label>
+                    <span id="smsCharCounter" class="text-[11px] font-semibold text-slate-500">SMS limit: 160 chars (Card No. auto-included)</span>
+                </div>
                 <textarea name="description" id="description" rows="3" 
-                          class="modern-textarea" 
-                          placeholder="You are cordially invited to celebrate with us...">{{ old('description', 'Habari! You are cordially invited to our special celebration. Click below to view your digital card and invitation pass.') }}</textarea>
-                <p class="text-xs text-slate-400">Personalized greeting and invitation pass QR code will be automatically attached.</p>
+                          class="modern-textarea" oninput="updateSmsCharCounter()"
+                          placeholder="Unaalikwa kushiriki nasi kwenye sherehe yetu...">{{ old('description', 'Unaalikwa kushiriki nasi kwenye sherehe yetu.') }}</textarea>
+                <p class="text-xs text-slate-400">Guest name and <strong>Card Number (Kadi No)</strong> are automatically attached. SMS messages are kept within Beem's <strong>160-character</strong> single-SMS limit.</p>
             </div>
 
             <!-- Step 4: Card Template Gallery -->
@@ -362,6 +365,18 @@ function filterIndividualGuestPicker() {
     if (matches.length === 1) {
         select.value = matches[0].value;
     }
+}
+
+function updateSmsCharCounter() {
+    const textarea = document.getElementById('description');
+    const counter = document.getElementById('smsCharCounter');
+    if (!textarea || !counter) return;
+    // Reserve ~60 chars for "Habari <Name>, " + " Kadi No: 12345 (DOUBLE)."
+    const estimatedTotal = textarea.value.trim().length + 60;
+    counter.textContent = `Message: ${textarea.value.trim().length} chars (Est. SMS: ~${Math.min(160, estimatedTotal)}/160 with Name & Card No.)`;
+    counter.className = estimatedTotal > 160
+        ? 'text-[11px] font-bold text-amber-600'
+        : 'text-[11px] font-semibold text-emerald-600';
 }
 
 function selectTemplate(templateId) {
