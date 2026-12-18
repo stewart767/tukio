@@ -79,7 +79,7 @@ class GuestController extends Controller
     /**
      * Display a listing of the resource.
      */
-    public function index()
+    public function index(Request $request)
     {
         $host = Auth::user();
         
@@ -102,9 +102,43 @@ class GuestController extends Controller
             $uniqueCode = $this->generateUniqueGuestCode($event->id);
             $guest->update(['invitation_code' => $uniqueCode]);
         }
+
+        $search = trim((string) $request->input('search', ''));
+        $status = strtolower(trim((string) $request->input('status', '')));
+
+        $guestsQuery = Guest::where('event_id', $event->id);
+
+        if ($search !== '') {
+            $phoneDigits = ltrim(preg_replace('/[^0-9]/', '', $search), '0');
+
+            $guestsQuery->where(function ($q) use ($search, $phoneDigits) {
+                $like = '%' . $search . '%';
+                $q->where('full_name', 'like', $like)
+                  ->orWhere('phone', 'like', $like)
+                  ->orWhere('invitation_code', 'like', $like)
+                  ->orWhere('pin_code', 'like', $like)
+                  ->orWhere('table_number', 'like', $like);
+
+                if ($phoneDigits !== '' && strlen($phoneDigits) >= 3) {
+                    $q->orWhere('phone', 'like', '%' . $phoneDigits . '%');
+                }
+            });
+        }
+
+        if ($status !== '') {
+            if ($status === 'confirmed') {
+                $guestsQuery->whereIn('status', ['attended', 'confirmed']);
+            } elseif ($status === 'pending') {
+                $guestsQuery->whereIn('status', ['active', 'pending']);
+            } elseif ($status === 'declined') {
+                $guestsQuery->where('status', 'declined');
+            } else {
+                $guestsQuery->where('status', $status);
+            }
+        }
         
-        // Get paginated guests
-        $guests = Guest::where('event_id', $event->id)->paginate(15);
+        // Get paginated guests (preserving search/filter query parameters)
+        $guests = $guestsQuery->orderBy('full_name')->paginate(15)->withQueryString();
 
         $currentGuestCount = Guest::where('event_id', $event->id)->count();
         $allowedGuests = $host->number_of_guests;
@@ -119,7 +153,7 @@ class GuestController extends Controller
             'remaining' => $remainingGuests,
         ];
 
-        return view('host.guests.index', compact('guests', 'stats'));
+        return view('host.guests.index', compact('guests', 'stats', 'search', 'status'));
     }
 
     /**

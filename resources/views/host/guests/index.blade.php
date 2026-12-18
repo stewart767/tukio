@@ -115,21 +115,33 @@
     <div class="bg-white rounded-3xl p-5 sm:p-6 border border-slate-200/90 shadow-xl shadow-slate-200/30">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             
-            <div class="flex flex-1 flex-col sm:flex-row items-center gap-3">
+            <form id="guestSearchForm" method="GET" action="{{ route('host.guests.index') }}" class="flex flex-1 flex-col sm:flex-row items-center gap-3">
                 <div class="relative w-full sm:w-80">
-                    <input type="text" id="guestSearchInput" placeholder="Search by name, phone, code..." 
-                           class="modern-input pl-10" onkeyup="filterGuestTable()">
-                    <svg class="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <input type="text" id="guestSearchInput" name="search" value="{{ $search ?? request('search') }}"
+                           placeholder="Search by name, phone, code..." autocomplete="off"
+                           class="modern-input pl-10 pr-9" oninput="scheduleGuestSearch()">
+                    <svg id="guestSearchIcon" class="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
                     </svg>
+                    <svg id="guestSearchSpinner" class="hidden animate-spin absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-indigo-600" fill="none" viewBox="0 0 24 24">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
+                    </svg>
+                    <button type="button" id="guestSearchClear" onclick="clearGuestSearch()"
+                            class="{{ ($search ?? request('search')) ? '' : 'hidden' }} absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+                            title="Clear search">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                    </button>
                 </div>
-                <select id="guestStatusFilter" class="modern-select w-full sm:w-44" onchange="filterGuestTable()">
-                    <option value="">All Statuses</option>
-                    <option value="confirmed">Confirmed / Attended</option>
-                    <option value="pending">Pending</option>
-                    <option value="declined">Declined</option>
+                <select id="guestStatusFilter" name="status" class="modern-select w-full sm:w-44" onchange="fetchFilteredGuests(1)">
+                    <option value="" {{ ($status ?? request('status')) === '' ? 'selected' : '' }}>All Statuses</option>
+                    <option value="confirmed" {{ ($status ?? request('status')) === 'confirmed' ? 'selected' : '' }}>Confirmed / Attended</option>
+                    <option value="pending" {{ ($status ?? request('status')) === 'pending' ? 'selected' : '' }}>Pending</option>
+                    <option value="declined" {{ ($status ?? request('status')) === 'declined' ? 'selected' : '' }}>Declined</option>
                 </select>
-            </div>
+            </form>
 
             <div class="flex items-center gap-3 shrink-0">
                 <a href="{{ route('host.guests.create') }}" class="modern-button modern-button-secondary">
@@ -144,7 +156,7 @@
     </div>
 
     <!-- Guests Table -->
-    <div class="bg-white rounded-3xl border border-slate-200/90 shadow-xl shadow-slate-200/30 overflow-hidden">
+    <div id="guestsTableContainer" class="bg-white rounded-3xl border border-slate-200/90 shadow-xl shadow-slate-200/30 overflow-hidden">
         <div class="p-6 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
             <div class="flex items-center gap-3">
                 <h3 class="text-lg font-bold font-heading text-slate-900">All Registered Guests</h3>
@@ -152,7 +164,13 @@
                     Select All
                 </button>
             </div>
-            <span class="text-xs font-semibold text-slate-400">Showing {{ $guests->count() }} of {{ $stats['total'] }} Total</span>
+            <span class="text-xs font-semibold text-slate-400">
+                @if(($search ?? '') !== '' || ($status ?? '') !== '')
+                    Showing {{ $guests->count() }} of {{ $guests->total() }} matching ({{ $stats['total'] }} Total)
+                @else
+                    Showing {{ $guests->count() }} of {{ $stats['total'] }} Total
+                @endif
+            </span>
         </div>
 
         <!-- Bulk Actions Bar (Hidden until at least 1 guest is selected) -->
@@ -280,19 +298,32 @@
                         <tr>
                             <td colspan="7" class="px-6 py-16 text-center">
                                 <div class="max-w-sm mx-auto flex flex-col items-center">
-                                    <div class="w-16 h-16 rounded-3xl bg-indigo-50 text-indigo-500 flex items-center justify-center mb-4">
-                                        <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M18 18.75c0-.621-.503-1.125-1.125-1.125H5.625c-.621 0-1.125.503-1.125 1.125v2.25c0 .621.503 1.125 1.125 1.125h11.25c.621 0 1.125-.503 1.125-1.125v-2.25zM15.75 10.5a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0z" />
-                                        </svg>
-                                    </div>
-                                    <h3 class="text-base font-bold text-slate-900 mb-1">No Guests Added Yet</h3>
-                                    <p class="text-xs text-slate-500 mb-6">Start by adding your invitees or importing from an Excel spreadsheet.</p>
-                                    <a href="{{ route('host.guests.create') }}" class="modern-button modern-button-primary">
-                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.5v15m7.5-7.5h-15" />
-                                        </svg>
-                                        <span>Add First Guest</span>
-                                    </a>
+                                    @if(($search ?? '') !== '' || ($status ?? '') !== '')
+                                        <div class="w-16 h-16 rounded-3xl bg-slate-100 text-slate-400 flex items-center justify-center mb-4">
+                                            <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                                            </svg>
+                                        </div>
+                                        <h3 class="text-base font-bold text-slate-900 mb-1">No Matching Guests Found</h3>
+                                        <p class="text-xs text-slate-500 mb-5">No guest matched "{{ $search ?: $status }}". Try another name, phone number, or code.</p>
+                                        <button type="button" onclick="clearGuestSearch()" class="modern-button modern-button-secondary">
+                                            <span>Clear Search</span>
+                                        </button>
+                                    @else
+                                        <div class="w-16 h-16 rounded-3xl bg-indigo-50 text-indigo-500 flex items-center justify-center mb-4">
+                                            <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M18 18.75c0-.621-.503-1.125-1.125-1.125H5.625c-.621 0-1.125.503-1.125 1.125v2.25c0 .621.503 1.125 1.125 1.125h11.25c.621 0 1.125-.503 1.125-1.125v-2.25zM15.75 10.5a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0z" />
+                                            </svg>
+                                        </div>
+                                        <h3 class="text-base font-bold text-slate-900 mb-1">No Guests Added Yet</h3>
+                                        <p class="text-xs text-slate-500 mb-6">Start by adding your invitees or importing from an Excel spreadsheet.</p>
+                                        <a href="{{ route('host.guests.create') }}" class="modern-button modern-button-primary">
+                                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.5v15m7.5-7.5h-15" />
+                                            </svg>
+                                            <span>Add First Guest</span>
+                                        </a>
+                                    @endif
                                 </div>
                             </td>
                         </tr>
@@ -424,26 +455,97 @@ function confirmBulkDelete() {
     return confirm(`Delete ${checked.length} selected guest(s)? This cannot be undone.`);
 }
 
-function filterGuestTable() {
-    const searchVal = (document.getElementById('guestSearchInput')?.value || '').toLowerCase();
-    const statusVal = (document.getElementById('guestStatusFilter')?.value || '').toLowerCase();
-    const rows = document.querySelectorAll('.guest-row');
+let guestSearchTimer = null;
+let guestSearchController = null;
 
-    rows.forEach(row => {
-        const name = (row.querySelector('.guest-name')?.textContent || '').toLowerCase();
-        const phone = (row.querySelector('.guest-phone')?.textContent || '').toLowerCase();
-        const status = (row.getAttribute('data-status') || '').toLowerCase();
+function scheduleGuestSearch() {
+    const input = document.getElementById('guestSearchInput');
+    const clearBtn = document.getElementById('guestSearchClear');
+    if (clearBtn && input) {
+        clearBtn.classList.toggle('hidden', input.value.trim() === '');
+    }
 
-        const matchesSearch = !searchVal || name.includes(searchVal) || phone.includes(searchVal);
-        const matchesStatus = !statusVal || status === statusVal || (statusVal === 'confirmed' && (status === 'attended' || status === 'confirmed'));
-
-        if (matchesSearch && matchesStatus) {
-            row.style.display = '';
-        } else {
-            row.style.display = 'none';
-        }
-    });
-    updateSelectionState();
+    clearTimeout(guestSearchTimer);
+    guestSearchTimer = setTimeout(() => {
+        fetchFilteredGuests(1);
+    }, 220);
 }
+
+function clearGuestSearch() {
+    const input = document.getElementById('guestSearchInput');
+    const statusSelect = document.getElementById('guestStatusFilter');
+    const clearBtn = document.getElementById('guestSearchClear');
+    if (input) input.value = '';
+    if (statusSelect) statusSelect.value = '';
+    if (clearBtn) clearBtn.classList.add('hidden');
+    fetchFilteredGuests(1);
+    if (input) input.focus();
+}
+
+function setGuestSearchLoading(isLoading) {
+    const icon = document.getElementById('guestSearchIcon');
+    const spinner = document.getElementById('guestSearchSpinner');
+    if (icon) icon.classList.toggle('hidden', isLoading);
+    if (spinner) spinner.classList.toggle('hidden', !isLoading);
+}
+
+function fetchFilteredGuests(page = 1) {
+    const searchVal = (document.getElementById('guestSearchInput')?.value || '').trim();
+    const statusVal = (document.getElementById('guestStatusFilter')?.value || '').trim();
+
+    const url = new URL('{{ route("host.guests.index") }}', window.location.origin);
+    if (searchVal) url.searchParams.set('search', searchVal);
+    if (statusVal) url.searchParams.set('status', statusVal);
+    if (page > 1) url.searchParams.set('page', page);
+
+    if (guestSearchController) {
+        guestSearchController.abort();
+    }
+    guestSearchController = new AbortController();
+    setGuestSearchLoading(true);
+
+    fetch(url.toString(), {
+        method: 'GET',
+        headers: {
+            'X-Requested-With': 'XMLHttpRequest',
+            'Accept': 'text/html',
+        },
+        signal: guestSearchController.signal,
+    })
+    .then(response => {
+        if (!response.ok) throw new Error('Search request failed');
+        return response.text();
+    })
+    .then(html => {
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        const nextContainer = doc.getElementById('guestsTableContainer');
+        const currentContainer = document.getElementById('guestsTableContainer');
+        if (nextContainer && currentContainer) {
+            currentContainer.innerHTML = nextContainer.innerHTML;
+            allPagesSelected = false;
+            updateSelectionState();
+        }
+        window.history.replaceState({}, '', url.toString());
+    })
+    .catch(err => {
+        if (err.name !== 'AbortError') {
+            console.error('Guest search error:', err);
+        }
+    })
+    .finally(() => {
+        setGuestSearchLoading(false);
+    });
+}
+
+document.addEventListener('DOMContentLoaded', function() {
+    const form = document.getElementById('guestSearchForm');
+    if (form) {
+        form.addEventListener('submit', function(e) {
+            e.preventDefault();
+            clearTimeout(guestSearchTimer);
+            fetchFilteredGuests(1);
+        });
+    }
+});
 </script>
 @endsection

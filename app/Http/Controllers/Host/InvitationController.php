@@ -30,7 +30,7 @@ class InvitationController extends Controller
     /**
      * Display a listing of the resource.
      */
-    public function index()
+    public function index(Request $request)
     {
         $host = Auth::guard('host')->user();
         
@@ -40,11 +40,46 @@ class InvitationController extends Controller
         if (!$event) {
             return redirect()->route('host.event-config')->with('error', 'Please configure your event first before managing invitations.');
         }
+
+        $search = trim((string) $request->input('search', ''));
+        $status = strtolower(trim((string) $request->input('status', '')));
+
+        $invitationsQuery = Invitation::where('event_id', $event->id)->with(['guest']);
+
+        if ($search !== '') {
+            $phoneDigits = ltrim(preg_replace('/[^0-9]/', '', $search), '0');
+
+            $invitationsQuery->whereHas('guest', function ($q) use ($search, $phoneDigits) {
+                $like = '%' . $search . '%';
+                $q->where('full_name', 'like', $like)
+                  ->orWhere('phone', 'like', $like)
+                  ->orWhere('invitation_code', 'like', $like)
+                  ->orWhere('pin_code', 'like', $like);
+
+                if ($phoneDigits !== '' && strlen($phoneDigits) >= 3) {
+                    $q->orWhere('phone', 'like', '%' . $phoneDigits . '%');
+                }
+            });
+        }
+
+        if ($status !== '') {
+            if ($status === 'delivered') {
+                $invitationsQuery->where(function ($q) {
+                    $q->where('status', 'delivered')->orWhereNotNull('delivered_at');
+                });
+            } elseif ($status === 'opened') {
+                $invitationsQuery->where(function ($q) {
+                    $q->where('status', 'opened')->orWhereNotNull('opened_at');
+                });
+            } else {
+                $invitationsQuery->where('status', $status);
+            }
+        }
         
-        $invitations = Invitation::where('event_id', $event->id)
-            ->with(['guest'])
+        $invitations = $invitationsQuery
             ->latest()
-            ->paginate(15);
+            ->paginate(15)
+            ->withQueryString();
 
         // Prepare all event invitations for WhatsApp photo + welcoming caption dispatch (NO URL links)
         $customData = is_array($event->custom_data) ? $event->custom_data : (json_decode((string) $event->custom_data, true) ?: []);
@@ -136,7 +171,9 @@ class InvitationController extends Controller
             'allInvitationsForWhatsapp',
             'whatsappSenderPhone',
             'whatsappApiReady',
-            'event'
+            'event',
+            'search',
+            'status'
         ));
     }
 

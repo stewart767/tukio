@@ -74,14 +74,26 @@
             </div>
 
             <!-- Guest Picker (Individual Only) -->
-            <div id="guest-selection" class="hidden space-y-2">
-                <label for="guest_id" class="modern-label text-xs font-bold text-slate-700">
+            <div id="guest-selection" class="hidden space-y-2.5">
+                <label for="individualGuestSearch" class="modern-label text-xs font-bold text-slate-700">
                     Select Recipient Guest <span class="text-rose-500">*</span>
                 </label>
+                <div class="relative">
+                    <input type="text" id="individualGuestSearch" placeholder="Type guest name, phone, or code to search..."
+                           autocomplete="off" oninput="filterIndividualGuestPicker()"
+                           class="modern-input pl-10">
+                    <svg class="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                    </svg>
+                </div>
+                <div id="individualGuestResults" class="hidden max-h-56 overflow-y-auto rounded-2xl border border-slate-200 bg-white divide-y divide-slate-100 shadow-sm"></div>
                 <select name="guest_id" id="guest_id" class="modern-select">
                     <option value="">Choose a guest from your list...</option>
                     @foreach($guests as $guest)
-                        <option value="{{ $guest->id }}">{{ $guest->full_name }} ({{ $guest->phone }}) &bull; Code: {{ $guest->invitation_code }}</option>
+                        <option value="{{ $guest->id }}"
+                                data-search="{{ strtolower($guest->full_name . ' ' . $guest->phone . ' ' . $guest->invitation_code . ' ' . $guest->pin_code) }}">
+                            {{ $guest->full_name }} ({{ $guest->phone }}) &bull; Code: {{ $guest->invitation_code }}
+                        </option>
                     @endforeach
                 </select>
                 @error('guest_id')
@@ -307,6 +319,48 @@ function toggleGuestSelection() {
             individualCard.classList.add('border-slate-200');
             individualCard.classList.remove('border-indigo-500', 'bg-indigo-50/40');
         }
+    }
+}
+
+function filterIndividualGuestPicker() {
+    const input = document.getElementById('individualGuestSearch');
+    const select = document.getElementById('guest_id');
+    const resultsBox = document.getElementById('individualGuestResults');
+    if (!input || !select || !resultsBox) return;
+
+    const query = input.value.trim().toLowerCase();
+    const options = Array.from(select.options).filter(opt => opt.value !== '');
+
+    if (!query) {
+        resultsBox.classList.add('hidden');
+        resultsBox.innerHTML = '';
+        return;
+    }
+
+    const matches = options.filter(opt => (opt.dataset.search || opt.textContent.toLowerCase()).includes(query));
+    resultsBox.innerHTML = '';
+    resultsBox.classList.remove('hidden');
+
+    if (matches.length === 0) {
+        resultsBox.innerHTML = '<div class="px-4 py-3 text-xs text-slate-500">No guest matched "' + input.value.replace(/</g, '&lt;') + '".</div>';
+        return;
+    }
+
+    matches.slice(0, 25).forEach(opt => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-800 hover:bg-indigo-50 hover:text-indigo-700 transition-colors flex items-center justify-between gap-2';
+        btn.textContent = opt.textContent.trim();
+        btn.onclick = function() {
+            select.value = opt.value;
+            input.value = opt.textContent.trim();
+            resultsBox.classList.add('hidden');
+        };
+        resultsBox.appendChild(btn);
+    });
+
+    if (matches.length === 1) {
+        select.value = matches[0].value;
     }
 }
 

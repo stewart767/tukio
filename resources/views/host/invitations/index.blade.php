@@ -103,21 +103,34 @@
     <div class="bg-white rounded-3xl p-5 sm:p-6 border border-slate-200/90 shadow-xl shadow-slate-200/30">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             
-            <div class="flex flex-1 flex-col sm:flex-row items-center gap-3">
+            <form id="invitationSearchForm" method="GET" action="{{ route('host.invitations.index') }}" class="flex flex-1 flex-col sm:flex-row items-center gap-3">
                 <div class="relative w-full sm:w-80">
-                    <input type="text" id="invitationSearchInput" placeholder="Search by recipient, phone..." 
-                           class="modern-input pl-10" onkeyup="filterInvitationTable()">
-                    <svg class="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <input type="text" id="invitationSearchInput" name="search" value="{{ $search ?? request('search') }}"
+                           placeholder="Search by recipient, phone, code..." autocomplete="off"
+                           class="modern-input pl-10 pr-9" oninput="scheduleInvitationSearch()">
+                    <svg id="invitationSearchIcon" class="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
                     </svg>
+                    <svg id="invitationSearchSpinner" class="hidden animate-spin absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-indigo-600" fill="none" viewBox="0 0 24 24">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
+                    </svg>
+                    <button type="button" id="invitationSearchClear" onclick="clearInvitationSearch()"
+                            class="{{ ($search ?? request('search')) ? '' : 'hidden' }} absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+                            title="Clear search">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                    </button>
                 </div>
-                <select id="invitationStatusFilter" class="modern-select w-full sm:w-44" onchange="filterInvitationTable()">
-                    <option value="">All Statuses</option>
-                    <option value="delivered">Delivered</option>
-                    <option value="opened">Opened</option>
-                    <option value="failed">Failed</option>
+                <select id="invitationStatusFilter" name="status" class="modern-select w-full sm:w-44" onchange="fetchFilteredInvitations(1)">
+                    <option value="" {{ ($status ?? request('status')) === '' ? 'selected' : '' }}>All Statuses</option>
+                    <option value="sent" {{ ($status ?? request('status')) === 'sent' ? 'selected' : '' }}>Sent</option>
+                    <option value="delivered" {{ ($status ?? request('status')) === 'delivered' ? 'selected' : '' }}>Delivered</option>
+                    <option value="opened" {{ ($status ?? request('status')) === 'opened' ? 'selected' : '' }}>Opened</option>
+                    <option value="failed" {{ ($status ?? request('status')) === 'failed' ? 'selected' : '' }}>Failed</option>
                 </select>
-            </div>
+            </form>
 
             <div class="flex items-center gap-3 shrink-0">
                 <a href="{{ route('host.invitations.create') }}" class="modern-button modern-button-primary">
@@ -132,10 +145,16 @@
     </div>
 
     <!-- Invitations Table -->
-    <div class="bg-white rounded-3xl border border-slate-200/90 shadow-xl shadow-slate-200/30 overflow-hidden">
+    <div id="invitationsTableContainer" class="bg-white rounded-3xl border border-slate-200/90 shadow-xl shadow-slate-200/30 overflow-hidden">
         <div class="p-6 border-b border-slate-100 flex items-center justify-between">
             <h3 class="text-lg font-bold font-heading text-slate-900">Dispatch Log &amp; History</h3>
-            <span class="text-xs font-semibold text-slate-400">{{ $invitations->count() }} Total Dispatches</span>
+            <span class="text-xs font-semibold text-slate-400">
+                @if(($search ?? '') !== '' || ($status ?? '') !== '')
+                    Showing {{ $invitations->count() }} of {{ $invitations->total() }} matching ({{ $stats['total_sent'] }} Total)
+                @else
+                    Showing {{ $invitations->count() }} of {{ $stats['total_sent'] }} Total Dispatches
+                @endif
+            </span>
         </div>
 
         <div class="overflow-x-auto">
@@ -259,19 +278,32 @@
                         <tr>
                             <td colspan="6" class="px-6 py-16 text-center">
                                 <div class="max-w-sm mx-auto flex flex-col items-center">
-                                    <div class="w-16 h-16 rounded-3xl bg-indigo-50 text-indigo-500 flex items-center justify-center mb-4">
-                                        <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M21.75 6.75v10.5a2.25 2.25 0 01-2.25 2.25h-15a2.25 2.25 0 01-2.25-2.25V6.75m19.5 0A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25m19.5 0v.243a2.25 2.25 0 01-1.07 1.902l-5.4 2.7a2.25 2.25 0 01-2.13 0l-5.4-2.7a2.25 2.25 0 01-1.07-1.902V6.75m19.5 0H4.5" />
-                                        </svg>
-                                    </div>
-                                    <h3 class="text-base font-bold text-slate-900 mb-1">No Invitations Sent Yet</h3>
-                                    <p class="text-xs text-slate-500 mb-6">Dispatch your first batch of digital WhatsApp cards with custom QR codes.</p>
-                                    <a href="{{ route('host.invitations.create') }}" class="modern-button modern-button-primary">
-                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
-                                        </svg>
-                                        <span>Dispatch First Invitations</span>
-                                    </a>
+                                    @if(($search ?? '') !== '' || ($status ?? '') !== '')
+                                        <div class="w-16 h-16 rounded-3xl bg-slate-100 text-slate-400 flex items-center justify-center mb-4">
+                                            <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                                            </svg>
+                                        </div>
+                                        <h3 class="text-base font-bold text-slate-900 mb-1">No Matching Invitations Found</h3>
+                                        <p class="text-xs text-slate-500 mb-5">No invited guest matched "{{ $search ?: $status }}". Try another name, phone number, or code.</p>
+                                        <button type="button" onclick="clearInvitationSearch()" class="modern-button modern-button-secondary">
+                                            <span>Clear Search</span>
+                                        </button>
+                                    @else
+                                        <div class="w-16 h-16 rounded-3xl bg-indigo-50 text-indigo-500 flex items-center justify-center mb-4">
+                                            <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M21.75 6.75v10.5a2.25 2.25 0 01-2.25 2.25h-15a2.25 2.25 0 01-2.25-2.25V6.75m19.5 0A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25m19.5 0v.243a2.25 2.25 0 01-1.07 1.902l-5.4 2.7a2.25 2.25 0 01-2.13 0l-5.4-2.7a2.25 2.25 0 01-1.07-1.902V6.75m19.5 0H4.5" />
+                                            </svg>
+                                        </div>
+                                        <h3 class="text-base font-bold text-slate-900 mb-1">No Invitations Sent Yet</h3>
+                                        <p class="text-xs text-slate-500 mb-6">Dispatch your first batch of digital WhatsApp cards with custom QR codes.</p>
+                                        <a href="{{ route('host.invitations.create') }}" class="modern-button modern-button-primary">
+                                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
+                                            </svg>
+                                            <span>Dispatch First Invitations</span>
+                                        </a>
+                                    @endif
                                 </div>
                             </td>
                         </tr>
@@ -336,13 +368,24 @@
                 </button>
             </div>
 
+            <!-- Quick Search inside WhatsApp Queue -->
+            <div class="relative">
+                <input type="text" id="waQueueSearchInput" placeholder="Search guest in WhatsApp queue by name or phone..."
+                       oninput="filterWhatsAppQueue()"
+                       class="modern-input pl-10 text-xs">
+                <svg class="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                </svg>
+            </div>
+
             <!-- Guest List Queue -->
             <div class="max-h-72 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-2xl" id="waQueueList">
                 @foreach(($allInvitationsForWhatsapp ?? collect()) as $idx => $item)
                     <div class="px-4 py-3 flex items-center justify-between gap-3 hover:bg-slate-50 transition-colors wa-queue-item"
                          data-index="{{ $idx }}"
                          data-sent="0"
-                         data-guest="{{ $item['guest_name'] }}"
+                         data-guest="{{ strtolower($item['guest_name']) }}"
+                         data-phone="{{ $item['phone'] }}"
                          data-url="{{ $item['wa_url'] }}">
                         <div class="min-w-0">
                             <p class="text-xs font-bold text-slate-900 truncate">{{ $idx + 1 }}. {{ $item['guest_name'] }} <span class="ml-1 px-1.5 py-0.5 rounded bg-slate-900 text-amber-300 text-[9px] font-black">{{ $item['pass_type'] }}</span></p>
@@ -384,24 +427,93 @@
 </div>
 
 <script>
-function filterInvitationTable() {
-    const searchVal = (document.getElementById('invitationSearchInput')?.value || '').toLowerCase();
-    const statusVal = (document.getElementById('invitationStatusFilter')?.value || '').toLowerCase();
-    const rows = document.querySelectorAll('.invitation-row');
+let invitationSearchTimer = null;
+let invitationSearchController = null;
 
-    rows.forEach(row => {
-        const guest = (row.querySelector('.invitation-guest')?.textContent || '').toLowerCase();
-        const phone = (row.querySelector('.invitation-phone')?.textContent || '').toLowerCase();
-        const status = (row.getAttribute('data-status') || '').toLowerCase();
+function scheduleInvitationSearch() {
+    const input = document.getElementById('invitationSearchInput');
+    const clearBtn = document.getElementById('invitationSearchClear');
+    if (clearBtn && input) {
+        clearBtn.classList.toggle('hidden', input.value.trim() === '');
+    }
 
-        const matchesSearch = !searchVal || guest.includes(searchVal) || phone.includes(searchVal);
-        const matchesStatus = !statusVal || status === statusVal;
+    clearTimeout(invitationSearchTimer);
+    invitationSearchTimer = setTimeout(() => {
+        fetchFilteredInvitations(1);
+    }, 220);
+}
 
-        if (matchesSearch && matchesStatus) {
-            row.style.display = '';
-        } else {
-            row.style.display = 'none';
+function clearInvitationSearch() {
+    const input = document.getElementById('invitationSearchInput');
+    const statusSelect = document.getElementById('invitationStatusFilter');
+    const clearBtn = document.getElementById('invitationSearchClear');
+    if (input) input.value = '';
+    if (statusSelect) statusSelect.value = '';
+    if (clearBtn) clearBtn.classList.add('hidden');
+    fetchFilteredInvitations(1);
+    if (input) input.focus();
+}
+
+function setInvitationSearchLoading(isLoading) {
+    const icon = document.getElementById('invitationSearchIcon');
+    const spinner = document.getElementById('invitationSearchSpinner');
+    if (icon) icon.classList.toggle('hidden', isLoading);
+    if (spinner) spinner.classList.toggle('hidden', !isLoading);
+}
+
+function fetchFilteredInvitations(page = 1) {
+    const searchVal = (document.getElementById('invitationSearchInput')?.value || '').trim();
+    const statusVal = (document.getElementById('invitationStatusFilter')?.value || '').trim();
+
+    const url = new URL('{{ route("host.invitations.index") }}', window.location.origin);
+    if (searchVal) url.searchParams.set('search', searchVal);
+    if (statusVal) url.searchParams.set('status', statusVal);
+    if (page > 1) url.searchParams.set('page', page);
+
+    if (invitationSearchController) {
+        invitationSearchController.abort();
+    }
+    invitationSearchController = new AbortController();
+    setInvitationSearchLoading(true);
+
+    fetch(url.toString(), {
+        method: 'GET',
+        headers: {
+            'X-Requested-With': 'XMLHttpRequest',
+            'Accept': 'text/html',
+        },
+        signal: invitationSearchController.signal,
+    })
+    .then(response => {
+        if (!response.ok) throw new Error('Invitation search request failed');
+        return response.text();
+    })
+    .then(html => {
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        const nextContainer = doc.getElementById('invitationsTableContainer');
+        const currentContainer = document.getElementById('invitationsTableContainer');
+        if (nextContainer && currentContainer) {
+            currentContainer.innerHTML = nextContainer.innerHTML;
         }
+        window.history.replaceState({}, '', url.toString());
+    })
+    .catch(err => {
+        if (err.name !== 'AbortError') {
+            console.error('Invitation search error:', err);
+        }
+    })
+    .finally(() => {
+        setInvitationSearchLoading(false);
+    });
+}
+
+function filterWhatsAppQueue() {
+    const q = (document.getElementById('waQueueSearchInput')?.value || '').trim().toLowerCase();
+    document.querySelectorAll('.wa-queue-item').forEach(item => {
+        const guest = (item.getAttribute('data-guest') || '').toLowerCase();
+        const phone = (item.getAttribute('data-phone') || '').toLowerCase();
+        const match = !q || guest.includes(q) || phone.includes(q);
+        item.style.display = match ? '' : 'none';
     });
 }
 
@@ -427,6 +539,14 @@ function hideDeleteModal() {
 }
 
 document.addEventListener('DOMContentLoaded', function() {
+    const invForm = document.getElementById('invitationSearchForm');
+    if (invForm) {
+        invForm.addEventListener('submit', function(e) {
+            e.preventDefault();
+            clearTimeout(invitationSearchTimer);
+            fetchFilteredInvitations(1);
+        });
+    }
     const modal = document.getElementById('deleteModal');
     const cancelBtn = document.getElementById('deleteCancel');
     if (cancelBtn) cancelBtn.addEventListener('click', hideDeleteModal);
