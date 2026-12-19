@@ -226,6 +226,9 @@ Route::prefix('host')->name('host.')->group(function () {
             Route::get('/whatsapp/test-connection', [App\Http\Controllers\WhatsAppInvitationController::class, 'testConnection'])->name('whatsapp.test-connection');
             Route::get('/whatsapp/stats', [App\Http\Controllers\WhatsAppInvitationController::class, 'getStats'])->name('whatsapp.stats');
             Route::get('/reports', [App\Http\Controllers\Host\ReportController::class, 'index'])->name('reports.index');
+            Route::get('/reports/guests/print', [App\Http\Controllers\Host\ReportController::class, 'printGuests'])->name('reports.guests.print');
+            Route::get('/reports/guests/pdf', [App\Http\Controllers\Host\ReportController::class, 'exportPdf'])->name('reports.guests.pdf');
+            Route::get('/reports/guests/csv', [App\Http\Controllers\Host\ReportController::class, 'exportCsv'])->name('reports.guests.csv');
 
             // Host Payments & Billing routes
             Route::get('/payments', [App\Http\Controllers\Host\PaymentController::class, 'index'])->name('payments.index');
